@@ -80,6 +80,25 @@ def present_by_unit(report: dict, unit_names: dict[str, str]) -> dict[str, int]:
     return {unit_names.get(uid, uid): v["present"] for uid, v in report["summary"]["by_unit"].items()}
 
 
+def status_counts_by_unit(report: dict, unit_names: dict[str, str]) -> list[dict]:
+    """שורה לכל מסגרת: נוכחים מתוך כמה, ואז כמה בכל סטטוס. מחושב בקוד, לא במודל, כדי שהמספרים יהיו נכונים."""
+    order = [code for code in rules.STATUSES] + [None]          # None = חסר דיווח
+    used = [c for c in order if any(r["status"] == c for r in report["rows"])]
+    out = []
+    for uid, totals in report["summary"]["by_unit"].items():
+        unit_rows = [r for r in report["rows"] if r["unit_id"] == uid]
+        line = {"מסגרת": unit_names.get(uid, uid), "נוכחים": f"{totals['present']} מתוך {totals['total']}"}
+        for code in used:
+            line[rules.label(code)] = sum(r["status"] == code for r in unit_rows)
+        out.append(line)
+    return out
+
+
+def present_chart_rows(report: dict, unit_names: dict[str, str]) -> list[dict]:
+    """נתונים לגרף בעמודות מפורשות (מסגרת, נוכחים). עובד אותו דבר בכל גרסה של Streamlit."""
+    return [{"מסגרת": name, "נוכחים": n} for name, n in present_by_unit(report, unit_names).items()]
+
+
 def alert_messages(report: dict) -> list[str]:
     return [a["message"] for a in report["alerts"]]
 
