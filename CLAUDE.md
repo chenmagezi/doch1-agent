@@ -89,6 +89,7 @@ units(unit_id TEXT PRIMARY KEY, name TEXT NOT NULL,
       unit_type TEXT NOT NULL CHECK (unit_type IN ('פלוגה','מחלקה')))
 soldiers(soldier_id TEXT PRIMARY KEY, full_name TEXT NOT NULL,
          nicknames TEXT,            -- רשימה מופרדת בפסיקים
+         gender TEXT NOT NULL CHECK (gender IN ('m','f')),   -- לניסוח הודעות בזכר ובנקבה
          unit_id TEXT NOT NULL REFERENCES units(unit_id), role TEXT)
 daily_reports(report_date TEXT NOT NULL, soldier_id TEXT NOT NULL REFERENCES soldiers(soldier_id),
               status TEXT NOT NULL CHECK (status IN (<11 הקודים מסעיף 6.1>)),
@@ -97,7 +98,7 @@ daily_reports(report_date TEXT NOT NULL, soldier_id TEXT NOT NULL REFERENCES sol
               source TEXT NOT NULL CHECK (source IN ('generated','saved')),
               saved_at TEXT NOT NULL,
               PRIMARY KEY (report_date, soldier_id))
-messages(report_date TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES units(unit_id),
+messages(message_id INTEGER PRIMARY KEY, report_date TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES units(unit_id),
          sender TEXT, sent_at TEXT, text TEXT NOT NULL)
 ```
 
@@ -112,6 +113,9 @@ messages(report_date TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES units(unit_
   אחרי שיש נתונים ב-Supabase: שינוי סכמה רק דרך migration (Alembic) שנשמר בגיט. אף פעם לא ידנית.
 
 ### מה `generate.py` מייצר
+- נכתב עם `sqlite3` המובנה ומייצר את `data/doch1.db` המקומי. העלאה ל-Supabase: סקריפט נפרד שמעתיק את הטבלאות.
+- מייצר גם את `eval/reference.json`: לכל יום הערכה, הסטטוס הצפוי לכל חייל והחריגות שהוכנסו בכוונה.
+- ימים 1–4 נשמרים כהיסטוריה ב-`daily_reports`. ימים 5–14 הם ימי הערכה, עם הודעות בלבד.
 - seed קבוע (`random.seed(42)`), כדי שכל אחת תקבל בדיוק אותם נתונים.
 - 4 מסגרות (פלוגות ומחלקות), כ-50 חיילים, 10 ימים של היסטוריה והודעות.
 - **מקרים שמוכנסים בכוונה:**
@@ -176,6 +180,7 @@ messages(report_date TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES units(unit_
 | `close_shamap` | לסגור שמ"פ, משתחרר מהסבב |
 | `gimelim` | גימלים (עם מספר ימים אם נכתב) |
 | `attached` | מסופח |
+| `shamap_closed` | שמ"פ סגור |
 | `not_arrived` | לא הגיע, יתייצב בהמשך |
 
 ואם ההודעה אומרת "כולם פה חוץ מ...", המודל מעביר `all_others: "here"` למסגרת.
@@ -199,7 +204,8 @@ messages(report_date TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES units(unit_
 | `at_home` | present, returned | leaving_home |
 | `at_home` | leaving_home, home | home |
 | `back` | leaving_home, home, abroad, gimelim | returned |
-| שאר האירועים | | הסטטוס באותו שם (`abroad`, `org_days`, `close_shamap`, `gimelim`, `attached`, `will_report`) |
+| `not_arrived` | | will_report |
+| שאר האירועים | | הסטטוס באותו שם (`abroad`, `org_days`, `close_shamap`, `shamap_closed`, `gimelim`, `attached`) |
 
 כל צירוף שלא מופיע כאן: הסטטוס נשאר כפי שדווח, ומוקפצת `invalid_transition`.
 
