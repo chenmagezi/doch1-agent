@@ -2,17 +2,23 @@
 חיבורים לבסיס הנתונים (CLAUDE.md 4).
 
 שני חיבורים לאותו בסיס נתונים:
-- ro_connection: קריאה בלבד. משמש רק את כלי הסוכן. האכיפה בבסיס הנתונים עצמו (mode=ro),
-  ולכן גם אם קוד שגוי ינסה לכתוב דרכו, הכתיבה תיכשל.
-- rw_connection: קריאה וכתיבה. משמש רק את השמירה אחרי לחיצה על "אשר".
+- ro_connection: קריאה בלבד. משמש רק את כלי הסוכן. האכיפה בבסיס הנתונים עצמו, ולכן גם קוד שגוי לא יכול לכתוב דרכו:
+  ב-SQLite הקובץ נפתח עם mode=ro. ב-Postgres (Supabase) מתחברים כמשתמש agent_ro, שיש לו רק SELECT,
+  והחיבור עצמו מוגדר לקריאה בלבד.
+- rw_connection: קריאה וכתיבה, בטרנזקציה אחת. משמש רק את השמירה אחרי לחיצה על "אשר".
 
-הכתובת נקראת מ-DATABASE_URL. כרגע נתמך SQLite בלבד. המעבר ל-Postgres (Supabase) ייעשה בקובץ הזה
-בלבד, בלי לגעת בכלים: כל השאילתות כתובות עם פרמטרים בשם (:name), שעובדים גם עם SQLAlchemy text().
+הכתובת נקראת מ-DATABASE_URL (ו-DATABASE_URL_RO ל-Postgres):
+  sqlite:///data/doch1.db                    -> פיתוח, טסטים והערכה
+  postgresql://...supabase.com:5432/postgres -> האפליקציה בענן
+
+הכלים לא יודעים מול איזה בסיס נתונים הם עובדים: הם מקבלים Conn עם all / one / value / many,
+וכל השאילתות כתובות עם פרמטרים בשם (:name) ב-SQL שמתאים לשניהם.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -21,16 +27,64 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_URL = "sqlite:///data/doch1.db"
 SQLITE_PREFIX = "sqlite:///"
+POSTGRES_PREFIXES = ("postgresql://", "postgres://")
+STATEMENT_TIMEOUT_MS = 3000    # שאילתה של הסוכן לא תרוץ יותר מ-3 שניות (מפגש 7)
+
+_NAMED_PARAM = re.compile(r"(?<!:):([A-Za-z_]\w*)")
 
 
 class DatabaseUnavailable(Exception):
     """בסיס הנתונים לא נמצא או שהכתובת לא נתמכת. ההודעה מיועדת למשתמשת."""
 
 
-def _sqlite_path() -> Path:
-    url = os.environ.get("DATABASE_URL", DEFAULT_URL)
-    if not url.startswith(SQLITE_PREFIX):
-        raise DatabaseUnavailable("כתובת בסיס הנתונים לא נתמכת עדיין (רק sqlite:///)")
+def _db_errors() -> tuple[type[Exception], ...]:
+    errors: list[type[Exception]] = [sqlite3.Error]
+    try:
+        import psycopg
+        errors.append(psycopg.Error)
+    except ImportError:
+        pass
+    return tuple(errors)
+
+
+DB_ERRORS = _db_errors()
+
+
+def to_pyformat(sql: str) -> str:
+    """:name -> %(name)s, הפורמט של psycopg. לא נוגע ב-:: (המרת טיפוס ב-Postgres)."""
+    return _NAMED_PARAM.sub(r"%(\1)s", sql.replace("%", "%%"))
+
+
+class Conn:
+    """עטיפה דקה: אותו ממשק ל-SQLite ול-Postgres. שורות חוזרות כ-dict."""
+
+    def __init__(self, raw, kind: str):
+        self.raw, self.kind = raw, kind
+
+    def _sql(self, sql: str) -> str:
+        return to_pyformat(sql) if self.kind == "postgres" else sql
+
+    def all(self, sql: str, params: dict | None = None) -> list[dict]:
+        cur = self.raw.execute(self._sql(sql), params or {})
+        return [dict(r) for r in cur.fetchall()]
+
+    def one(self, sql: str, params: dict | None = None) -> dict | None:
+        rows = self.all(sql, params)
+        return rows[0] if rows else None
+
+    def value(self, sql: str, params: dict | None = None):
+        row = self.one(sql, params)
+        return next(iter(row.values())) if row else None
+
+    def many(self, sql: str, seq: list[dict]) -> None:
+        cur = self.raw.cursor()
+        cur.executemany(self._sql(sql), seq)
+
+
+# ---------------------------------------------------------------------------
+# SQLite
+# ---------------------------------------------------------------------------
+def _sqlite_path(url: str) -> Path:
     path = Path(url[len(SQLITE_PREFIX):])
     path = path if path.is_absolute() else ROOT / path
     if not path.exists():
@@ -38,31 +92,68 @@ def _sqlite_path() -> Path:
     return path
 
 
-def _prepare(con: sqlite3.Connection) -> sqlite3.Connection:
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
-    return con
+def _sqlite(url: str, read_only: bool):
+    path = _sqlite_path(url)
+    raw = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) if read_only else sqlite3.connect(path)
+    raw.row_factory = sqlite3.Row
+    raw.execute("PRAGMA foreign_keys = ON")
+    return Conn(raw, "sqlite")
+
+
+# ---------------------------------------------------------------------------
+# Postgres (Supabase)
+# ---------------------------------------------------------------------------
+def _postgres(url: str, read_only: bool):
+    try:
+        import psycopg
+        from psycopg.rows import dict_row
+    except ImportError:
+        raise DatabaseUnavailable("חסרה הספרייה psycopg. להתקין: pip install \"psycopg[binary]\"") from None
+    try:
+        # prepare_threshold=None: בלי prepared statements, כי ה-pooler של Supabase לא תמיד תומך בהם
+        raw = psycopg.connect(url, row_factory=dict_row, prepare_threshold=None, connect_timeout=10)
+    except psycopg.OperationalError as e:
+        raise DatabaseUnavailable(f"אין חיבור לבסיס הנתונים בענן: {str(e).splitlines()[0]}") from None
+    if read_only:
+        raw.read_only = True     # חייב לפני כל פקודה: psycopg לא מאפשר לשנות את זה באמצע טרנזקציה
+        raw.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")   # קבוע בקוד, לא קלט
+    return Conn(raw, "postgres")
+
+
+def _connect(read_only: bool) -> Conn:
+    url = os.environ.get("DATABASE_URL", DEFAULT_URL)
+    if url.startswith(SQLITE_PREFIX):
+        return _sqlite(url, read_only)
+    if url.startswith(POSTGRES_PREFIXES):
+        if read_only:
+            ro_url = os.environ.get("DATABASE_URL_RO")
+            if not ro_url:
+                raise DatabaseUnavailable("חסר DATABASE_URL_RO (חיבור לקריאה בלבד) בהגדרות")
+            return _postgres(ro_url, read_only=True)
+        return _postgres(url, read_only=False)
+    raise DatabaseUnavailable("כתובת בסיס הנתונים לא נתמכת (sqlite:/// או postgresql://)")
 
 
 @contextmanager
-def ro_connection() -> Iterator[sqlite3.Connection]:
-    """חיבור לקריאה בלבד. כל ניסיון כתיבה זורק sqlite3.OperationalError."""
-    con = _prepare(sqlite3.connect(_sqlite_path().resolve().as_uri() + "?mode=ro", uri=True))
+def ro_connection() -> Iterator[Conn]:
+    """חיבור לקריאה בלבד. כל ניסיון כתיבה נכשל בבסיס הנתונים עצמו."""
+    con = _connect(read_only=True)
     try:
         yield con
     finally:
-        con.close()
+        con.raw.rollback()
+        con.raw.close()
 
 
 @contextmanager
-def rw_connection() -> Iterator[sqlite3.Connection]:
+def rw_connection() -> Iterator[Conn]:
     """חיבור לכתיבה, בטרנזקציה אחת: commit אם הכול הצליח, rollback אם לא."""
-    con = _prepare(sqlite3.connect(_sqlite_path()))
+    con = _connect(read_only=False)
     try:
         yield con
-        con.commit()
+        con.raw.commit()
     except BaseException:
-        con.rollback()
+        con.raw.rollback()
         raise
     finally:
-        con.close()
+        con.raw.close()
