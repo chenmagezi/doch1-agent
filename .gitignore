@@ -1,0 +1,17 @@
+# סודות: לעולם לא בגיט
+.env
+.streamlit/secrets.toml
+
+# קבצים שנוצרים מ-data/generate.py (מריצים אותו מחדש במקום לשמור)
+data/*.db
+eval/reference.json
+eval/results/
+
+# פייתון
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.venv/
