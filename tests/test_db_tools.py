@@ -202,6 +202,31 @@ def test_get_unit_first_report_ever(database):
     assert soldier(res, "S1")["yesterday_status"] is None
 
 
+def test_get_unit_accepts_unit_name_as_written_in_message(database):
+    res = db_tools.get_unit("מחלקת קשר", D)
+    assert res["unit"]["unit_id"] == "B"
+    assert [s["soldier_id"] for s in res["soldiers"]] == ["S5", "S6", "S7"]
+
+
+def test_get_unit_unknown_unit_lists_existing_units(database):
+    err = db_tools.get_unit("פלוגה ג", D)["error"]
+    assert "A (פלוגה א)" in err and "B (מחלקת קשר)" in err
+
+
+def test_build_report_accepts_all_others_as_list(database):
+    con = sqlite3.connect(database)
+    con.execute("INSERT INTO messages (report_date, unit_id, sender, sent_at, text) "
+                "VALUES ('2026-11-05', 'B', 'מפקד', '2026-11-05T09:00', 'כולם פה חוץ מנוי')")
+    con.commit()
+    con.close()
+    rep = db_tools.build_report(D, [{"soldier_id": "S6", "event": "at_home", "message_order": 1}],
+                                all_others=[{"unit_id": "B", "event": "here"}])
+    rows = {x["soldier_id"]: x for x in rep["rows"]}
+    assert (rows["S5"]["status"], rows["S5"]["source"]) == ("present", "all_others")
+    assert rows["S6"]["status"] == "home"
+    assert rows["S7"]["status"] == "present"     # יום ראשון לגיוס + פה = נוכח
+
+
 @pytest.mark.parametrize("unit_id, report_date", [("Z", D), ("A", "5/11/2026"), ("A", "2026-13-01"), ("", D)])
 def test_get_unit_invalid_input(database, unit_id, report_date):
     assert "error" in db_tools.get_unit(unit_id, report_date)
@@ -323,3 +348,8 @@ def test_build_report_uses_saved_gimelim_count(database):
 
 def test_build_report_invalid_date(database):
     assert "error" in db_tools.build_report("yesterday", [])
+
+
+def test_list_units(database):
+    assert db_tools.list_units() == {"units": [{"unit_id": "A", "name": "פלוגה א"},
+                                               {"unit_id": "B", "name": "מחלקת קשר"}]}
