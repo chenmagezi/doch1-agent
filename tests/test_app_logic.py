@@ -157,3 +157,24 @@ def test_exactly_half_counts_as_full():
 def test_no_reporting_units_is_not_a_report():
     rep = report(rows_with(["missing"] * 3), alerts=[{"code": "unit_not_reported", "unit_id": "U1", "message": "x"}])
     assert al.is_full_report(rep) is False
+
+
+# ---------------------------------------------------------------- סיכום במספרים
+def test_status_counts_by_unit():
+    counts = al.status_counts_by_unit(REP, UNITS)
+    assert counts[0] == {"מסגרת": "פלוגה א", "נוכחים": "1 מתוך 2", "נוכח": 1, "גימלים": 1, "חסר דיווח": 0}
+    assert counts[1] == {"מסגרת": "פלוגה ב", "נוכחים": "0 מתוך 1", "נוכח": 0, "גימלים": 0, "חסר דיווח": 1}
+
+
+def test_status_counts_only_show_statuses_that_appear():
+    assert "בחו\"ל" not in al.status_counts_by_unit(REP, UNITS)[0]
+
+
+def test_counts_add_up_to_unit_size():
+    for line in al.status_counts_by_unit(REP, UNITS):
+        total = int(line["נוכחים"].split()[-1])
+        assert sum(v for k, v in line.items() if k not in ("מסגרת", "נוכחים")) == total
+
+
+def test_present_chart_rows_explicit_columns():
+    assert al.present_chart_rows(REP, UNITS) == [{"מסגרת": "פלוגה א", "נוכחים": 1}, {"מסגרת": "פלוגה ב", "נוכחים": 0}]

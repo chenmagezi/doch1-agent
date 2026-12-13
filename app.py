@@ -107,6 +107,9 @@ def show_report(turn: dict, key: str) -> None:
     st.divider()
     st.subheader(f"דוח 1 לתאריך {rep['report_date']}")
 
+    st.dataframe(pd.DataFrame(al.status_counts_by_unit(rep, UNIT_NAMES)), hide_index=True,
+                 use_container_width=True)
+
     left, right = st.columns([1, 2])
     with left:
         st.metric("נוכחים", rep["summary"]["present_total"], help="נוכח, נוכח יוצא הביתה ונוכח חזר מהבית")
@@ -116,7 +119,8 @@ def show_report(turn: dict, key: str) -> None:
             st.warning(message)
     with right:
         # גרף אופקי: שמות המסגרות כתובים בצד ונקראים במלואם (בגרף אנכי הם הסתובבו ונחתכו)
-        st.bar_chart(pd.Series(al.present_by_unit(rep, UNIT_NAMES), name="נוכחים"), horizontal=True)
+        st.bar_chart(pd.DataFrame(al.present_chart_rows(rep, UNIT_NAMES)), x="מסגרת", y="נוכחים",
+                     horizontal=True)
 
     frame = pd.DataFrame(al.report_table(rep, UNIT_NAMES), columns=al.COLUMNS)
     frame["ימי גימלים"] = frame["ימי גימלים"].map(al.gimelim_cell)   # טקסט: תא ריק במקום "None" אפור
