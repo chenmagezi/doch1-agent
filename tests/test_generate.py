@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "data"))
-import generate as gen
+import generate as gen  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +28,7 @@ def test_same_seed_same_output(generated):
 def test_truth_follows_transition_table(generated):
     _, ref = generated
     days = sorted(ref["truth"])
-    for prev_day, day in zip([None] + days[:-1], days):
+    for prev_day, day in zip([None, *days[:-1]], days, strict=True):
         for sid, (status, _) in ref["truth"][day].items():
             prev = ref["truth"][prev_day][sid][0] if prev_day else None
             assert gen.is_allowed(prev, status), f"{day} {sid}: {prev} -> {status}"
