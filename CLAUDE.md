@@ -199,7 +199,7 @@ messages(message_id INTEGER PRIMARY KEY, report_date TEXT NOT NULL, unit_id TEXT
 |---|---|---|
 | `here` | present, returned, will_report, אין | present |
 | `here` | shamap_closed | present (+ `open_shamap`) |
-| `here` | leaving_home, home | returned |
+| `here` | leaving_home, home, abroad, gimelim | returned |
 | `leaving` | present, returned | leaving_home |
 | `at_home` | present, returned | leaving_home |
 | `at_home` | leaving_home, home | home |

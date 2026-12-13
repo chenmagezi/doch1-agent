@@ -115,11 +115,12 @@ def build_soldiers(rng: random.Random) -> list[dict]:
                              "nicknames": "", "role": "לוחם" if unit_id in ("U1", "U2") else "תומך"})
     # שני חיילים עם אותו שם פרטי באותה מסגרת (U1): "יוסי"
     u1 = [s for s in soldiers if s["unit_id"] == "U1"]
-    for s, last in zip(u1[:2], ["כהנא", "לוינסון"]):
+    for s, last in zip(u1[:2], ["כהנא", "לוינסון"], strict=True):
         s.update(first="יוסי", last=last, full_name=f"יוסי {last}", gender="m")
     # כינויים (U3 משתמשת בהם)
     u3 = [s for s in soldiers if s["unit_id"] == "U3"]
-    for s, nick in zip(u3[:3], ["ג'ינג'י", "הבלונדה" if u3[1]["gender"] == "f" else "הבלונדיני", "מוישי"]):
+    blond = "הבלונדה" if u3[1]["gender"] == "f" else "הבלונדיני"
+    for s, nick in zip(u3[:3], ["ג'ינג'י", blond, "מוישי"], strict=True):
         s["nicknames"] = nick
     return soldiers
 
@@ -407,7 +408,8 @@ def generate(db_path: Path, ref_path: Path) -> dict:
                              "text": text})
             if correction_target:
                 s, name, _, _ = correction_target
-                fix = f"תיקון - {name} {'מגיעה' if s['gender'] == 'f' else 'מגיע'} היום, {'נוכחת' if s['gender'] == 'f' else 'נוכח'}"
+                arrives, here = ("מגיעה", "נוכחת") if s["gender"] == "f" else ("מגיע", "נוכח")
+                fix = f"תיקון - {name} {arrives} היום, {here}"
                 messages.append({"report_date": rdate.isoformat(), "unit_id": unit_id,
                                  "sender": f"מפקד {unit_name}",
                                  "sent_at": (sent + timedelta(minutes=20)).isoformat(timespec="minutes"),
