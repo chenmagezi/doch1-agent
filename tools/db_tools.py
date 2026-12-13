@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import sqlite3
@@ -37,6 +38,7 @@ def _check_date(value: str) -> str | None:
 
 def _guard(fn):
     """שגיאת בסיס נתונים הופכת להודעה שהמודל יכול להמשיך ממנה, במקום לעצור את הלולאה."""
+    @functools.wraps(fn)   # שומר את החתימה, כדי שטסט ה-registry יוכל להשוות אותה להגדרות שנשלחות למודל
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
@@ -44,8 +46,6 @@ def _guard(fn):
             return {"error": str(e)}
         except sqlite3.Error as e:
             return {"error": f"שגיאת בסיס נתונים: {e}"}
-    wrapper.__name__ = fn.__name__
-    wrapper.__doc__ = fn.__doc__
     return wrapper
 
 
@@ -119,10 +119,14 @@ def get_unit(unit_id: str, report_date: str) -> dict:
     if err := _check_date(report_date):
         return {"error": err}
     with db.ro_connection() as con:
-        unit = con.execute("SELECT unit_id, name, unit_type FROM units WHERE unit_id = :u",
-                           {"u": unit_id}).fetchone()
+        # המודל רואה בהודעה את שם המסגרת ("פלוגה א"), לא את המזהה, ולכן מקבלים את שניהם
+        unit = con.execute("SELECT unit_id, name, unit_type FROM units WHERE unit_id = :u OR name = :u",
+                           {"u": (unit_id or "").strip()}).fetchone()
         if unit is None:
-            return {"error": f"מסגרת לא קיימת: {unit_id!r}"}
+            known = ", ".join(f"{u['unit_id']} ({u['name']})" for u in con.execute(
+                "SELECT unit_id, name FROM units ORDER BY unit_id"))
+            return {"error": f"מסגרת לא קיימת: {unit_id!r}. המסגרות הקיימות: {known}"}
+        unit_id = unit["unit_id"]
         previous = _previous_report_date(con, report_date)
         start, end = _message_window(report_date, previous)
         messages = con.execute(
@@ -139,6 +143,13 @@ def get_unit(unit_id: str, report_date: str) -> dict:
         "messages": [{"message_order": i, **dict(m)} for i, m in enumerate(messages, start=1)],
         "soldiers": soldiers,
     }
+
+
+@_guard
+def list_units() -> dict:
+    """רשימת המסגרות, לבניית ההנחיות למודל. זה לא כלי של המודל."""
+    with db.ro_connection() as con:
+        return {"units": [dict(u) for u in con.execute("SELECT unit_id, name FROM units ORDER BY unit_id")]}
 
 
 # ---------------------------------------------------------------------------
@@ -182,13 +193,15 @@ def lookup_soldier(name: str, unit_id: str | None = None) -> dict:
 # 8.3 build_report: קורא מבסיס הנתונים ומעביר לפונקציה הטהורה
 # ---------------------------------------------------------------------------
 @_guard
-def build_report(report_date: str, mentions: list[dict], all_others: dict | None = None,
+def build_report(report_date: str, mentions: list[dict], all_others: dict | list | None = None,
                  unknown_names: list[dict] | None = None) -> dict:
     """הופך את האזכורים שהמודל חילץ לדוח מלא ובדוק, לכל המסגרות."""
     if err := _check_date(report_date):
         return {"error": err}
     if not isinstance(mentions, list):
         return {"error": "mentions חייב להיות רשימה"}
+    if isinstance(all_others, list):   # המודל שולח רשימה [{unit_id, event}], הפונקציה הטהורה מקבלת dict
+        all_others = {item.get("unit_id"): item.get("event", "here") for item in all_others}
     with db.ro_connection() as con:
         units = [dict(u) for u in con.execute("SELECT unit_id, name FROM units ORDER BY unit_id")]
         previous = _previous_report_date(con, report_date)
