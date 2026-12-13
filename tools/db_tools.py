@@ -13,7 +13,6 @@ from __future__ import annotations
 import functools
 import json
 import re
-import sqlite3
 from datetime import date, datetime, timedelta
 
 from tools import db, rules
@@ -44,7 +43,7 @@ def _guard(fn):
             return fn(*args, **kwargs)
         except db.DatabaseUnavailable as e:
             return {"error": str(e)}
-        except sqlite3.Error as e:
+        except db.DB_ERRORS as e:
             return {"error": f"שגיאת בסיס נתונים: {e}"}
     return wrapper
 
@@ -53,9 +52,7 @@ def _guard(fn):
 # היסטוריה וחלון ההודעות
 # ---------------------------------------------------------------------------
 def _previous_report_date(con, report_date: str) -> str | None:
-    row = con.execute("SELECT MAX(report_date) FROM daily_reports WHERE report_date < :d",
-                      {"d": report_date}).fetchone()
-    return row[0]
+    return con.value("SELECT MAX(report_date) AS d FROM daily_reports WHERE report_date < :d", {"d": report_date})
 
 
 def _message_window(report_date: str, previous: str | None) -> tuple[str, str]:
@@ -92,13 +89,14 @@ def _soldier_state(soldier: dict, history: list[dict]) -> dict:
 
 def _load_soldiers(con, report_date: str, unit_id: str | None = None) -> list[dict]:
     """כל החיילים (או חיילי מסגרת אחת) עם ההיסטוריה שלהם לפני report_date, בשאילתה אחת."""
-    rows = con.execute(
+    rows = con.all(
         "SELECT s.soldier_id, s.full_name, s.nicknames, s.unit_id, r.status, r.gimelim_days "
         "FROM soldiers s LEFT JOIN daily_reports r "
         "  ON r.soldier_id = s.soldier_id AND r.report_date < :d "
-        "WHERE (:u IS NULL OR s.unit_id = :u) "
+        # CAST: ב-Postgres פרמטר שהוא רק NULL צריך טיפוס מפורש
+        "WHERE (CAST(:u AS TEXT) IS NULL OR s.unit_id = :u) "
         "ORDER BY s.soldier_id, r.report_date DESC",
-        {"d": report_date, "u": unit_id}).fetchall()
+        {"d": report_date, "u": unit_id})
     soldiers: dict[str, tuple[dict, list[dict]]] = {}
     for row in rows:
         sid = row["soldier_id"]
@@ -120,27 +118,27 @@ def get_unit(unit_id: str, report_date: str) -> dict:
         return {"error": err}
     with db.ro_connection() as con:
         # המודל רואה בהודעה את שם המסגרת ("פלוגה א"), לא את המזהה, ולכן מקבלים את שניהם
-        unit = con.execute("SELECT unit_id, name, unit_type FROM units WHERE unit_id = :u OR name = :u",
-                           {"u": (unit_id or "").strip()}).fetchone()
+        unit = con.one("SELECT unit_id, name, unit_type FROM units WHERE unit_id = :u OR name = :u",
+                       {"u": (unit_id or "").strip()})
         if unit is None:
-            known = ", ".join(f"{u['unit_id']} ({u['name']})" for u in con.execute(
+            known = ", ".join(f"{u['unit_id']} ({u['name']})" for u in con.all(
                 "SELECT unit_id, name FROM units ORDER BY unit_id"))
             return {"error": f"מסגרת לא קיימת: {unit_id!r}. המסגרות הקיימות: {known}"}
         unit_id = unit["unit_id"]
         previous = _previous_report_date(con, report_date)
         start, end = _message_window(report_date, previous)
-        messages = con.execute(
+        messages = con.all(
             "SELECT sent_at, sender, text FROM messages "
             "WHERE unit_id = :u AND substr(sent_at, 1, 16) > :start AND substr(sent_at, 1, 16) <= :end "
             "ORDER BY sent_at, message_id",
-            {"u": unit_id, "start": start, "end": end}).fetchall()
+            {"u": unit_id, "start": start, "end": end})
         soldiers = _load_soldiers(con, report_date, unit_id)
     return {
-        "unit": dict(unit),
+        "unit": unit,
         "previous_report_date": previous,
         "reported_today": bool(messages),
         # message_order לפי סדר השליחה, כדי שהמודל יעביר אותו ב-mentions והתיקון יגבר  [6.2]
-        "messages": [{"message_order": i, **dict(m)} for i, m in enumerate(messages, start=1)],
+        "messages": [{"message_order": i, **m} for i, m in enumerate(messages, start=1)],
         "soldiers": soldiers,
     }
 
@@ -149,14 +147,15 @@ def get_unit(unit_id: str, report_date: str) -> dict:
 def list_units() -> dict:
     """רשימת המסגרות, לבניית ההנחיות למודל. זה לא כלי של המודל."""
     with db.ro_connection() as con:
-        return {"units": [dict(u) for u in con.execute("SELECT unit_id, name FROM units ORDER BY unit_id")]}
+        return {"units": con.all("SELECT unit_id, name FROM units ORDER BY unit_id")}
 
 
 @_guard
 def list_report_dates() -> dict:
     """התאריכים שיש להם הודעות, לבחירת תאריך בממשק. זה לא כלי של המודל."""
     with db.ro_connection() as con:
-        return {"dates": [r[0] for r in con.execute("SELECT DISTINCT report_date FROM messages ORDER BY report_date")]}
+        return {"dates": [r["report_date"] for r in con.all(
+            "SELECT DISTINCT report_date FROM messages ORDER BY report_date")]}
 
 
 # ---------------------------------------------------------------------------
@@ -173,12 +172,11 @@ def lookup_soldier(name: str, unit_id: str | None = None) -> dict:
     if not query:
         return {"error": "שם ריק"}
     with db.ro_connection() as con:
-        if unit_id is not None and con.execute("SELECT 1 FROM units WHERE unit_id = :u",
-                                               {"u": unit_id}).fetchone() is None:
+        if unit_id is not None and con.one("SELECT unit_id FROM units WHERE unit_id = :u", {"u": unit_id}) is None:
             return {"error": f"מסגרת לא קיימת: {unit_id!r}"}
-        rows = con.execute(
+        rows = con.all(
             "SELECT soldier_id, full_name, nicknames, unit_id FROM soldiers "
-            "WHERE (:u IS NULL OR unit_id = :u) ORDER BY soldier_id", {"u": unit_id}).fetchall()
+            "WHERE (CAST(:u AS TEXT) IS NULL OR unit_id = :u) ORDER BY soldier_id", {"u": unit_id})
 
     wanted = " ".join(query)
     matches = []
@@ -210,10 +208,10 @@ def build_report(report_date: str, mentions: list[dict], all_others: dict | list
     if isinstance(all_others, list):   # המודל שולח רשימה [{unit_id, event}], הפונקציה הטהורה מקבלת dict
         all_others = {item.get("unit_id"): item.get("event", "here") for item in all_others}
     with db.ro_connection() as con:
-        units = [dict(u) for u in con.execute("SELECT unit_id, name FROM units ORDER BY unit_id")]
+        units = con.all("SELECT unit_id, name FROM units ORDER BY unit_id")
         previous = _previous_report_date(con, report_date)
         start, end = _message_window(report_date, previous)
-        reported = {row[0] for row in con.execute(
+        reported = {row["unit_id"] for row in con.all(
             "SELECT DISTINCT unit_id FROM messages "
             "WHERE substr(sent_at, 1, 16) > :start AND substr(sent_at, 1, 16) <= :end",
             {"start": start, "end": end})}
@@ -273,7 +271,7 @@ def save_daily_report(report_date: str, rows: list[dict], force: bool = False) -
         if invalid and not force:
             return {"error": "יש מעברים לא חוקיים, הדוח לא נשמר: " + "; ".join(invalid)}
 
-        con.executemany(
+        con.many(
             "INSERT INTO daily_reports (report_date, soldier_id, status, gimelim_days, alerts, source, saved_at) "
             "VALUES (:d, :sid, :status, :gim, :alerts, 'saved', :at) "
             "ON CONFLICT (report_date, soldier_id) DO UPDATE SET status = excluded.status, "

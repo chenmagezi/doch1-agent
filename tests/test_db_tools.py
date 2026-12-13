@@ -88,17 +88,34 @@ def stored(path, report_date):
 # ---------------------------------------------------------------- הרשאות
 def test_write_through_read_only_connection_fails(database):
     with db.ro_connection() as con, pytest.raises(sqlite3.OperationalError):
-        con.execute("DELETE FROM soldiers")
+        con.all("DELETE FROM soldiers")
 
 
 def test_read_only_connection_can_read(database):
     with db.ro_connection() as con:
-        assert con.execute("SELECT COUNT(*) FROM soldiers").fetchone()[0] == 7
+        assert con.value("SELECT COUNT(*) AS n FROM soldiers") == 7
 
 
 def test_missing_database_returns_error(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'nope.db'}")
     assert "error" in db_tools.get_unit("A", D)
+
+
+def test_postgres_without_read_only_url_refuses_instead_of_using_admin(monkeypatch):
+    # בלי DATABASE_URL_RO אסור "ליפול" לחיבור הכותב: הסוכן היה מקבל הרשאת כתיבה
+    monkeypatch.setenv("DATABASE_URL", "postgresql://admin@example/db")
+    monkeypatch.delenv("DATABASE_URL_RO", raising=False)
+    assert "DATABASE_URL_RO" in db_tools.get_unit("A", D)["error"]
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT * FROM t WHERE a = :a AND b = :b_2", "SELECT * FROM t WHERE a = %(a)s AND b = %(b_2)s"),
+    ("SELECT CAST(:u AS TEXT)", "SELECT CAST(%(u)s AS TEXT)"),
+    ("SELECT x::text FROM t", "SELECT x::text FROM t"),            # המרת טיפוס של Postgres לא נוגעים
+    ("SELECT '5%' FROM t WHERE a = :a", "SELECT '5%%' FROM t WHERE a = %(a)s"),
+])
+def test_named_params_converted_for_postgres(sql, expected):
+    assert db.to_pyformat(sql) == expected
 
 
 def test_unsupported_database_url_returns_error(monkeypatch):

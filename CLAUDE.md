@@ -56,7 +56,7 @@ eval/
 
 ## 4. טכנולוגיה
 
-- Python 3.12, Streamlit, SQLAlchemy (Core), pytest, pytest-cov, ruff.
+- Python 3.12, Streamlit, psycopg (Postgres), pytest, pytest-cov, ruff.
 - **בסיס נתונים לפי כתובת (`DATABASE_URL`), בלי שינוי קוד** (מפגש 7):
   - פיתוח, טסטים והערכה: SQLite מקומי (`sqlite:///data/doch1.db`).
   - האפליקציה בענן: Postgres ב-Supabase (שכבה חינמית). ב-Streamlit Cloud קבצים מקומיים נמחקים בכל פריסה והרדמה,
@@ -79,8 +79,13 @@ LLM_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 DATABASE_URL=sqlite:///data/doch1.db
 DATABASE_URL_RO=          # רק ל-Postgres (התפקיד agent_ro). ב-SQLite החיבור לקריאה נגזר אוטומטית עם mode=ro
 ```
-- כרגע `tools/db.py` עובד עם `sqlite3` המובנה (בלי תלות חיצונית). המעבר ל-SQLAlchemy ול-Supabase ייעשה **רק בקובץ הזה**:
-  כל השאילתות כתובות עם פרמטרים בשם (`:name`), שעובדים גם ב-`text()` של SQLAlchemy, ובלי פונקציות ייחודיות ל-SQLite.
+- `tools/db.py` תומך בשניהם בלי SQLAlchemy: `sqlite3` המובנה, ו-`psycopg` ל-Postgres. הכלים מקבלים עטיפה אחת (`Conn`:
+  `all`/`one`/`value`/`many`), והשאילתות כתובות עם `:name` ב-SQL שמתאים לשניהם. ב-Postgres `:name` מומר ל-`%(name)s`.
+  החלטה: ספרייה אחת פחות, ושכבה של כ-40 שורות שקל לבדוק, במקום ORM שלא צריך.
+- פרמטר שיכול להיות NULL נכתב `CAST(:u AS TEXT) IS NULL`, כי ב-Postgres פרמטר שהוא רק NULL צריך טיפוס.
+- Supabase: חיבור דרך ה-Session pooler (Streamlit Cloud הוא IPv4). המשתמש לקריאה בלבד מתחבר כ-`agent_ro.<project-ref>`.
+  ההקמה בסקריפט אחד: `python scripts/setup_supabase.py` (טבלאות, נתונים, `agent_ro` ובדיקה שכתיבה דרכו נחסמת).
+  ה-Data API של Supabase כבוי: אין גישה לטבלאות דרך מפתח ציבורי.
 ב-Streamlit Cloud הערכים נשמרים ב-Secrets, לא בקוד ולא בריפו.
 
 ## 5. נתונים (`data/schema.sql`, SQLite מקומית ו-Postgres בענן)
