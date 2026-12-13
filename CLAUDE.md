@@ -39,10 +39,9 @@ agent/
   prompts.py            system prompt
 tools/
   rules.py              טבלת הסטטוסים, כללי המעבר, הזכאות (נתונים, לא לוגיקה של המודל)
-  lookup_soldier.py
-  get_unit.py
-  build_report.py       אירועים -> סטטוסים, השלמה, כללי מעבר, התראות, סיכום
-  save_daily_report.py
+  build_report.py       compute_report: אירועים -> סטטוסים, השלמה, כללי מעבר, התראות, סיכום (פונקציה טהורה, בלי DB)
+  db.py                 החיבורים: ro_connection (קריאה בלבד) ו-rw_connection (כתיבה, טרנזקציה אחת)
+  db_tools.py           get_unit, lookup_soldier, build_report (עטיפה שקוראת מה-DB), save_daily_report
   registry.py           הגדרות הכלים (JSON schema) שנשלחות למודל
 data/
   schema.sql            סכמת SQLite
@@ -78,8 +77,10 @@ GEMINI_API_KEY=
 LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 LLM_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 DATABASE_URL=sqlite:///data/doch1.db
-DATABASE_URL_RO=sqlite:///file:data/doch1.db?mode=ro&uri=true
+DATABASE_URL_RO=          # רק ל-Postgres (התפקיד agent_ro). ב-SQLite החיבור לקריאה נגזר אוטומטית עם mode=ro
 ```
+- כרגע `tools/db.py` עובד עם `sqlite3` המובנה (בלי תלות חיצונית). המעבר ל-SQLAlchemy ול-Supabase ייעשה **רק בקובץ הזה**:
+  כל השאילתות כתובות עם פרמטרים בשם (`:name`), שעובדים גם ב-`text()` של SQLAlchemy, ובלי פונקציות ייחודיות ל-SQLite.
 ב-Streamlit Cloud הערכים נשמרים ב-Secrets, לא בקוד ולא בריפו.
 
 ## 5. נתונים (`data/schema.sql`, SQLite מקומית ו-Postgres בענן)
@@ -257,8 +258,11 @@ messages(message_id INTEGER PRIMARY KEY, report_date TEXT NOT NULL, unit_id TEXT
 
 ### 8.2 `get_unit(unit_id: str, report_date: str) -> dict`
 - **מטרה:** לתת למודל את רשימת החיילים במסגרת ואת ההודעה של היום, כדי שיזהה מי הוזכר.
-- **פלט:** `{"unit": {...}, "previous_report_date": "<תאריך או null>", "reported_today": bool, "message": "<טקסט ההודעה או null>", "soldiers": [ {soldier_id, full_name, nicknames, yesterday_status, shamap_streak, org_days_used, org_days_entitled, gimelim_days_reported, gimelim_days_so_far} ]}`
+- **פלט:** `{"unit": {...}, "previous_report_date": "<תאריך או null>", "reported_today": bool, "messages": [{message_order, sent_at, sender, text}], "soldiers": [ {soldier_id, full_name, nicknames, yesterday_status, shamap_streak, org_days_used, org_days_entitled, gimelim_days_reported, gimelim_days_so_far} ]}`
 - "אתמול" ו"רצפים" לפי סעיף 6.0 (הדוח השמור האחרון לפני `report_date`).
+- `messages`: כל ההודעות של המסגרת בחלון של 6.0, לפי סדר השליחה. `message_order` מתחיל ב-1, והמודל מעביר אותו ב-`mentions`
+  (הודעת תיקון היא הודעה נוספת, ולכן יכולות להיות כמה).
+- `gimelim_days_reported`: מספר הימים האחרון שדווח בתוך רצף הגימלים הנוכחי (בדרך כלל נכתב רק ביום הראשון).
 - **דרישה לא-פונקציונלית:** שאילתה אחת עם JOIN לחיילים ולהיסטוריה (בלי N+1).
 - **מקרי קצה:** מסגרת לא קיימת או תאריך לא תקין → error.
 
@@ -329,6 +333,9 @@ messages(message_id INTEGER PRIMARY KEY, report_date TEXT NOT NULL, unit_id TEXT
 - `is_correct` בקוד: **כל** הסטטוסים זהים לטבלת הייחוס, כל קודי ההתראות הצפויים קיימים, **ואין** התראות או שורות
   מיותרות. משווים תוצאה (הפלט של `build_report` והתשובה), לא ניסוח.
 - כל מקרה רץ על עותק טרי של ה-DB, שבו ההיסטוריה מגיעה עד הדוח שלפני התאריך של המקרה.
+  **חובה**, לא רק נוחות: חלון ההודעות מתחיל ב-11:00 של הדוח השמור האחרון (6.0). בלי היסטוריה עד D-1,
+  `get_unit` של יום 12 יחזיר את ההודעות של ימים 5–12 יחד. ה-runner מכניס ל-`daily_reports` את `truth` מ-`reference.json`
+  לכל יום לפני D (`source='generated'`).
 - בסיווג הכשלים מפרידים בין טעות חילוץ (אירוע לא נכון, חייל לא נכון) לבין טעות כלי (באג ב-`build_report`, נתפס בטסטים).
 - כל ריצה מתחילה בשיחה חדשה. אותו prompt, אותם כלים ואותו סט לכל מודל. רק המודל משתנה.
 - לכל מודל: c/n, בסך הכול ולפי סוג; רווח וילסון 95%; סיווג כשלים (לא קרא לכלי / כלי לא נכון / ארגומנט שגוי / המציא); מספר בקשות לריצה.
