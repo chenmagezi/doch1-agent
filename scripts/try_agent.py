@@ -19,20 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agent import llm, loop  # noqa: E402
+from agent.settings import load_env  # noqa: E402
 
 DEFAULT_QUESTION = "תכיני לי את דוח 1 לתאריך 2026-11-05"
-
-
-def load_env() -> None:
-    """קורא KEY=VALUE מ-.env בלי ספרייה חיצונית. לא דורס משתנים שכבר מוגדרים."""
-    for folder in (ROOT, ROOT.parent):
-        path = folder / ".env"
-        if path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                key, sep, value = line.partition("=")
-                if sep and not line.lstrip().startswith("#"):
-                    os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
-            return
 
 
 def short(value, limit=300) -> str:

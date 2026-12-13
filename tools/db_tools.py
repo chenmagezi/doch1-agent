@@ -152,6 +152,13 @@ def list_units() -> dict:
         return {"units": [dict(u) for u in con.execute("SELECT unit_id, name FROM units ORDER BY unit_id")]}
 
 
+@_guard
+def list_report_dates() -> dict:
+    """התאריכים שיש להם הודעות, לבחירת תאריך בממשק. זה לא כלי של המודל."""
+    with db.ro_connection() as con:
+        return {"dates": [r[0] for r in con.execute("SELECT DISTINCT report_date FROM messages ORDER BY report_date")]}
+
+
 # ---------------------------------------------------------------------------
 # 8.1 lookup_soldier
 # ---------------------------------------------------------------------------

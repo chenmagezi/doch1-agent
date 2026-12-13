@@ -1,0 +1,159 @@
+"""טסטים ללוגיקה של המסך (CLAUDE.md 10). app.py עצמו רק מציג, וכל ההחלטות כאן."""
+import csv
+import io
+
+import app_logic as al
+
+UNITS = {"U1": "פלוגה א", "U2": "פלוגה ב"}
+
+
+def report(rows, alerts=(), summary=None):
+    return {"report_date": "2026-11-05", "rows": rows, "alerts": list(alerts), "valid": True,
+            "summary": summary or {"by_unit": {"U1": {"present": 1, "total": 2}, "U2": {"present": 0, "total": 1}}}}
+
+
+def row(sid, unit, status, prev="present", gim=None, name=None):
+    from tools import rules
+    return {"soldier_id": sid, "full_name": name or f"חייל {sid}", "unit_id": unit, "yesterday_status": prev,
+            "status": status, "status_label": rules.label(status), "gimelim_days": gim, "source": "mentioned"}
+
+
+REP = report([row("S1", "U1", "present"), row("S2", "U1", "gimelim", gim=3), row("S3", "U2", None, prev=None)],
+             alerts=[{"code": "soldier_missing", "soldier_id": "S3", "message": "חסר דיווח על חייל S3"}])
+
+
+# ---------------------------------------------------------------- איזה דוח להציג
+def test_latest_report_takes_last_successful_build_report():
+    steps = [{"tool": "build_report", "arguments": {}, "result": {"error": "x"}},
+             {"tool": "get_unit", "arguments": {}, "result": {"soldiers": []}},
+             {"tool": "build_report", "arguments": {}, "result": REP}]
+    assert al.latest_report(steps) is REP
+
+
+def test_latest_report_none_when_no_report():
+    assert al.latest_report([{"tool": "lookup_soldier", "arguments": {}, "result": {"match": {}}}]) is None
+    assert al.latest_report([{"tool": "build_report", "arguments": {}, "result": {"error": "x"}}]) is None
+
+
+# ---------------------------------------------------------------- הטבלה
+def test_table_rows_in_hebrew_with_labels():
+    table = al.report_table(REP, UNITS)
+    assert table[0] == {"מספר": "S1", "שם": "חייל S1", "מסגרת": "פלוגה א", "אתמול": "נוכח",
+                        "סטטוס": "נוכח", "ימי גימלים": None}
+    assert table[1]["סטטוס"] == "גימלים" and table[1]["ימי גימלים"] == 3
+    assert table[2]["סטטוס"] == "חסר דיווח" and table[2]["אתמול"] == "אין דוח קודם"
+
+
+def test_status_options_are_all_labels_plus_missing():
+    from tools import rules
+    assert set(al.STATUS_OPTIONS) == {label for label, _ in rules.STATUSES.values()} | {"חסר דיווח"}
+
+
+def test_edited_table_converts_back_to_codes_for_save():
+    table = al.report_table(REP, UNITS)
+    table[2]["סטטוס"] = "יתייצב בהמשך"            # השלישה תיקנה ביד את מי שחסר
+    assert al.rows_for_save(table) == [
+        {"soldier_id": "S1", "status": "present", "gimelim_days": None},
+        {"soldier_id": "S2", "status": "gimelim", "gimelim_days": 3},
+        {"soldier_id": "S3", "status": "will_report", "gimelim_days": None},
+    ]
+
+
+def test_missing_status_stays_none_so_save_refuses_it():
+    assert al.rows_for_save(al.report_table(REP, UNITS))[2]["status"] is None
+
+
+def test_gimelim_days_from_editor_float_or_empty():
+    table = al.report_table(REP, UNITS)
+    table[1]["ימי גימלים"] = 4.0                    # טבלה עריכה מחזירה לפעמים float
+    table[0]["ימי גימלים"] = float("nan")          # ותא ריק כ-NaN
+    saved = al.rows_for_save(table)
+    assert saved[1]["gimelim_days"] == 4 and isinstance(saved[1]["gimelim_days"], int)
+    assert saved[0]["gimelim_days"] is None
+
+
+# ---------------------------------------------------------------- גרף, התראות, CSV
+def test_present_by_unit_uses_unit_names():
+    assert al.present_by_unit(REP, UNITS) == {"פלוגה א": 1, "פלוגה ב": 0}
+
+
+def test_alert_messages():
+    assert al.alert_messages(REP) == ["חסר דיווח על חייל S3"]
+
+
+def test_csv_opens_in_excel_with_hebrew():
+    data = al.to_csv(al.report_table(REP, UNITS))
+    assert data.startswith(b"\xef\xbb\xbf")         # BOM, כדי ש-Excel יזהה UTF-8
+    rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+    assert rows[0]["שם"] == "חייל S1" and rows[1]["ימי גימלים"] == "3"
+
+
+# ---------------------------------------------------------------- שאלות לדוגמה והדבקה
+def test_example_questions_short_labels_full_questions():
+    qs = al.example_questions("2026-11-07")
+    assert 3 <= len(qs) <= 5
+    assert all(len(label) <= 22 for label, _ in qs)            # נכנס בכפתור בלי להיחתך
+    assert all("2026-11-07" in q for _, q in qs[:-1])
+
+
+def test_display_order_puts_name_on_the_right():
+    assert al.DISPLAY_ORDER[-1] == "מספר" and al.DISPLAY_ORDER[-2] == "שם"
+    assert sorted(al.DISPLAY_ORDER) == sorted(al.COLUMNS)
+
+
+def test_gimelim_days_pandas_na_is_empty():
+    import pandas as pd
+    table = al.report_table(REP, UNITS)
+    table[0]["ימי גימלים"] = pd.NA
+    assert al.rows_for_save(table)[0]["gimelim_days"] is None
+
+
+def test_pasted_messages_are_appended_as_data():
+    q = al.with_pasted("תכיני דוח", "  יוסי - בבית  ")
+    assert q.startswith("תכיני דוח") and "יוסי - בבית" in q
+    assert al.with_pasted("תכיני דוח", "   ") == "תכיני דוח"
+
+
+def test_gimelim_cell_is_empty_text_not_none():
+    assert al.gimelim_cell(None) == "" and al.gimelim_cell(float("nan")) == ""
+    assert al.gimelim_cell(3) == "3"
+
+
+def test_gimelim_typed_as_text_converts_to_int_and_bad_text_is_left_for_save_to_refuse():
+    table = al.report_table(REP, UNITS)
+    table[1]["ימי גימלים"] = "5"
+    table[0]["ימי גימלים"] = "שלושה"
+    saved = al.rows_for_save(table)
+    assert saved[1]["gimelim_days"] == 5
+    assert saved[0]["gimelim_days"] == "שלושה"
+
+
+# ---------------------------------------------------------------- דוח מלא או חישוב עזר
+def rows_with(sources, unit="U1"):
+    return [{**row(f"S{i}", unit, None if src == "missing" else "present"), "source": src}
+            for i, src in enumerate(sources)]
+
+
+def test_partial_report_for_a_question_is_not_shown_as_doch1():
+    rep = report(rows_with(["mentioned", "mentioned"] + ["missing"] * 10))
+    assert al.is_full_report(rep) is False
+
+
+def test_full_report_with_one_missing_soldier_is_shown():
+    rep = report(rows_with(["mentioned"] * 11 + ["missing"]))
+    assert al.is_full_report(rep) is True
+
+
+def test_units_that_did_not_report_do_not_count_against_coverage():
+    rows = rows_with(["mentioned"] * 12, "U1") + rows_with(["missing"] * 12, "U2")
+    rep = report(rows, alerts=[{"code": "unit_not_reported", "unit_id": "U2", "message": "x"}])
+    assert al.is_full_report(rep) is True
+
+
+def test_exactly_half_counts_as_full():
+    assert al.is_full_report(report(rows_with(["mentioned"] * 6 + ["missing"] * 6))) is True
+
+
+def test_no_reporting_units_is_not_a_report():
+    rep = report(rows_with(["missing"] * 3), alerts=[{"code": "unit_not_reported", "unit_id": "U1", "message": "x"}])
+    assert al.is_full_report(rep) is False

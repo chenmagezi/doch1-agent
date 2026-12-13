@@ -353,3 +353,7 @@ def test_build_report_invalid_date(database):
 def test_list_units(database):
     assert db_tools.list_units() == {"units": [{"unit_id": "A", "name": "פלוגה א"},
                                                {"unit_id": "B", "name": "מחלקת קשר"}]}
+
+
+def test_list_report_dates(database):
+    assert db_tools.list_report_dates() == {"dates": ["2026-11-03", "2026-11-05"]}
