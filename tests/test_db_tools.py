@@ -374,3 +374,30 @@ def test_list_units(database):
 
 def test_list_report_dates(database):
     assert db_tools.list_report_dates() == {"dates": ["2026-11-03", "2026-11-05"]}
+
+
+# ---------------------------------------------------------------- כתובת Postgres
+GOOD = "postgresql://agent_ro.abcref:s3cr%40t@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres"
+
+
+def test_postgres_params_split_and_decode():
+    assert db.postgres_params(GOOD, "X") == {
+        "host": "aws-1-ap-southeast-1.pooler.supabase.com", "port": 5432, "user": "agent_ro.abcref",
+        "password": "s3cr@t", "dbname": "postgres", "sslmode": "require"}
+
+
+def test_postgres_params_tolerates_spaces_and_quotes():
+    assert db.postgres_params(f'  "{GOOD}"\n', "X")["host"] == "aws-1-ap-southeast-1.pooler.supabase.com"
+
+
+@pytest.mark.parametrize("bad, part", [
+    ("postgresql://agent_ro.abcref:pw@/postgres", "שם השרת"),
+    ("postgresql://agent_ro.abcref:pw@aws..supabase.com:5432/postgres", "שם השרת"),
+    ("postgresql://agent_ro.abcref@aws-1.pooler.supabase.com:5432/postgres", "סיסמה"),
+    ("https://aws-1.pooler.supabase.com", "postgresql"),
+])
+def test_postgres_params_explains_what_is_wrong_without_password(bad, part):
+    with pytest.raises(db.DatabaseUnavailable) as err:
+        db.postgres_params(bad, "DATABASE_URL_RO")
+    assert part in str(err.value) and "DATABASE_URL_RO" in str(err.value)
+    assert "pw" not in str(err.value)

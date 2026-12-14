@@ -40,7 +40,7 @@ except Exception:
     pass
 
 
-@st.cache_resource
+@st.cache_resource(ttl=60)    # אם החיבור נכשל, מנסים שוב אחרי דקה ולא נתקעים עם השגיאה
 def ensure_database() -> dict:
     """אם אין בסיס נתונים מקומי (למשל בפריסה ראשונה), יוצרים אותו מהמחולל. מחזיר {unit_id: שם}."""
     units = db_tools.list_units()
@@ -50,6 +50,8 @@ def ensure_database() -> dict:
         spec.loader.exec_module(generate)
         generate.generate(settings.ROOT / "data" / "doch1.db", settings.ROOT / "eval" / "reference.json")
         units = db_tools.list_units()
+    if "error" in units:
+        st.error(f"אין חיבור לבסיס הנתונים: {units['error']}")
     return {u["unit_id"]: u["name"] for u in units.get("units", [])}
 
 
