@@ -26,8 +26,22 @@ st.markdown("""
   [data-testid="stChatMessage"] {direction: rtl;}
   code, pre, [data-testid="stJson"] {direction: ltr; text-align: left;}
   [data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] {direction: ltr;}
-  .doch1-title {display: flex; align-items: center; gap: 14px; margin-bottom: 0.2rem;}
-  .doch1-title h1 {margin: 0; padding: 0;}
+  .doch1-title {display: flex; align-items: center; gap: 14px; margin-bottom: 0.2rem;
+                padding-bottom: 0.6rem; border-bottom: 4px solid #8b1e2d;}
+  .doch1-title h1 {margin: 0; padding: 0; color: #6b1d2a;}
+  /* רקע: פס בורדו דק למעלה, ומעבר עדין מוורוד-לבן ללבן */
+  .stApp {background: linear-gradient(180deg, #f7e6e8 0%, #fdf8f8 220px, #ffffff 520px);}
+  [data-testid="stHeader"] {background: #8b1e2d; height: 6px;}
+  [data-testid="stSidebar"] {background: #f3e1e3; border-left: 3px solid #8b1e2d;}
+  /* כפתורים רגילים: לבן עם מסגרת בורדו. הכפתור הראשי ("אשר ושמור"): בורדו עם כיתוב לבן, תמיד קריא */
+  button[kind="secondary"], [data-testid="stBaseButton-secondary"] {border: 1px solid #c98b93; background: #ffffff;}
+  button[kind="secondary"]:hover, [data-testid="stBaseButton-secondary"]:hover {border-color: #8b1e2d; color: #8b1e2d;}
+  button[kind="primary"], [data-testid="stBaseButton-primary"] {
+    background: #8b1e2d; border-color: #8b1e2d; color: #ffffff;}
+  button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover {
+    background: #6b1d2a; border-color: #6b1d2a; color: #ffffff;}
+  button[kind="primary"] p, [data-testid="stBaseButton-primary"] p {color: #ffffff;}
+  h4 {color: #6b1d2a;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -69,6 +83,7 @@ if "history" not in st.session_state:
     st.session_state.history = []      # ההודעות שנשלחות למודל (בלי system)
     st.session_state.turns = []        # מה שמוצג: שאלות, תשובות, צעדים ודוחות
     st.session_state.pasted_round = 0  # מתחלף אחרי כל שליחה, כדי שתיבת ההדבקה תתרוקן
+    st.session_state.pending_edits = []  # שינויי סטטוס שהסוכן ביקש (set_status), עד שהם נכנסים לטבלה
 
 
 def new_conversation() -> None:
@@ -76,8 +91,10 @@ def new_conversation() -> None:
     st.session_state.turns = []
     # הטבלה שנערכה שמורה לפי מספר התור בשיחה. בשיחה חדשה המספרים מתחילים מחדש,
     # ובלי הניקוי הזה דוח חדש היה מקבל את התיקונים של הדוח הקודם (ואולי נשמר איתם)
-    for name in [k for k in st.session_state if k.split("_")[0] in ("table", "original", "editor", "only", "force")]:
+    for name in [k for k in st.session_state
+                 if k.split("_")[0] in ("table", "original", "editor", "only", "force", "version")]:
         del st.session_state[name]
+    st.session_state.pending_edits = []
 
 
 # ---------------------------------------------------------------- סרגל צד
@@ -98,10 +115,12 @@ st.markdown(f'<div class="doch1-title">{EMBLEM}<h1>סוכן דוח 1</h1></div>'
 st.caption("מדביקים או בוחרים יום, והסוכן בונה את דוח הנוכחות מהודעות המפקדים. השמירה רק אחרי אישור שלך.")
 
 question = None
-columns = st.columns(3)
+*columns, help_column = st.columns(4)
 for col, (label, example) in zip(columns, al.example_questions(report_date), strict=True):
     if col.button(label, help=example, width="stretch"):
         question = example
+with help_column.popover("❓ עזרה ודוגמאות", width="stretch"):
+    st.markdown(al.HELP_TEXT)
 
 
 def show_steps(steps: list[dict]) -> None:
@@ -146,6 +165,12 @@ def show_report(turn: dict, key: str) -> None:
         st.session_state[f"original_{key}"] = {line["מספר"]: line["סטטוס"] for line in st.session_state[state]}
     original = st.session_state[f"original_{key}"]
     table = st.session_state[state]
+    if st.session_state.get("pending_edits"):         # שינויים שהסוכן ביקש: נכנסים לטבלה, לא נשמרים
+        table = al.mark_handled(al.apply_status_edits(table, st.session_state.pending_edits), original)
+        st.session_state[state] = table
+        st.session_state.pending_edits = []
+        # מפתח חדש לטבלה, כדי שעריכה ידנית קודמת של אותה שורה לא תדרוס את השינוי
+        st.session_state[f"version_{key}"] = st.session_state.get(f"version_{key}", 0) + 1
     to_check = sum(bool(line[al.REVIEW]) for line in table)
     left_to_check = al.still_to_check(table)
     only = st.toggle(f"להציג רק את מי שצריך לבדוק (נשארו {left_to_check} מתוך {to_check})",
@@ -162,7 +187,7 @@ def show_report(turn: dict, key: str) -> None:
             al.REVIEW: st.column_config.TextColumn(al.REVIEW, width="large"),
         },
         disabled=["מספר", "שם", "מסגרת", "אתמול", al.REVIEW], hide_index=True, width="stretch",
-        key=f"editor_{key}_{only}")
+        key=f"editor_{key}_{only}_{st.session_state.get(f'version_{key}', 0)}")
     table = al.mark_handled(al.merge_edits(table, edited.to_dict("records")), original)
     if table != st.session_state[state]:     # סטטוס השתנה: לצייר מחדש כדי שה-✅ והמונה יתעדכנו מיד
         st.session_state[state] = table
@@ -214,6 +239,9 @@ if question:
             res = {"answer": None, "error": str(e), "unavailable": True, "steps": [], "requests": 0,
                    "pending_save": None, "messages": st.session_state.history}
     st.session_state.history = res["messages"]
+    if al.latest_report(res["steps"]) is not None:
+        st.session_state.pending_edits = []      # דוח חדש נבנה: שינויים ישנים לא שייכים אליו
+    st.session_state.pending_edits += al.status_edits(res["steps"])
     if pasted.strip():
         st.session_state.pasted_round += 1     # ההודעות כבר צורפו. לא לשלוח אותן שוב עם השאלה הבאה
     st.session_state.turns.append({"role": "assistant", "content": res["answer"], "error": res["error"],

@@ -401,3 +401,16 @@ def test_postgres_params_explains_what_is_wrong_without_password(bad, part):
         db.postgres_params(bad, "DATABASE_URL_RO")
     assert part in str(err.value) and "DATABASE_URL_RO" in str(err.value)
     assert "pw" not in str(err.value)
+
+
+# ---- set_status: משנה רק את הטבלה שעל המסך ----
+def test_set_status_returns_edit_and_writes_nothing(database):
+    before = stored(database, "2026-11-07")
+    out = db_tools.set_status("S1", "shamap_closed")
+    assert out["edit"]["status_label"] == 'שמ"פ סגור' and out["edit"]["soldier_id"] == "S1"
+    assert stored(database, "2026-11-07") == before
+
+
+def test_set_status_rejects_unknown_soldier_and_status(database):
+    assert "error" in db_tools.set_status("S999", "home")
+    assert "error" in db_tools.set_status("S1", "vacation")

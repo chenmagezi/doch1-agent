@@ -194,6 +194,23 @@ def lookup_soldier(name: str, unit_id: str | None = None) -> dict:
     return {"candidates": matches}
 
 
+@_guard
+def set_status(soldier_id: str, status: str, gimelim_days: int | None = None) -> dict:
+    """שינוי סטטוס לבקשת השלישה ("תשני את חן סלע לשמ"פ סגור"). לא כותב לבסיס הנתונים:
+    מחזיר את השינוי, והממשק מכניס אותו לטבלה שעל המסך. השמירה עדיין רק אחרי "אשר ושמור"."""
+    if status not in rules.STATUSES:
+        return {"error": f"סטטוס לא מוכר: {status!r}. האפשרויות: {', '.join(rules.STATUSES)}"}
+    if gimelim_days is not None and (not isinstance(gimelim_days, int) or gimelim_days < 0):
+        return {"error": "gimelim_days חייב להיות מספר שלם חיובי"}
+    with db.ro_connection() as con:
+        row = con.one("SELECT soldier_id, full_name FROM soldiers WHERE soldier_id = :s", {"s": soldier_id})
+    if row is None:
+        return {"error": f"חייל לא קיים: {soldier_id!r}. קודם לקרוא ל-lookup_soldier"}
+    return {"edit": {"soldier_id": row["soldier_id"], "full_name": row["full_name"], "status": status,
+                     "status_label": rules.label(status), "gimelim_days": gimelim_days},
+            "note": "השינוי נכנס לטבלה שעל המסך. הוא יישמר רק אחרי לחיצה על אשר ושמור"}
+
+
 # ---------------------------------------------------------------------------
 # 8.3 build_report: קורא מבסיס הנתונים ומעביר לפונקציה הטהורה
 # ---------------------------------------------------------------------------

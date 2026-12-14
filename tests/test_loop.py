@@ -71,14 +71,14 @@ def test_answer_without_tools_stops_after_one_request(fake_tools):
     assert fake_tools == []
 
 
-def test_first_request_has_system_prompt_user_message_and_all_four_tools(fake_tools):
+def test_first_request_has_system_prompt_user_message_and_all_tools(fake_tools):
     fake = FakeLLM([says("ok")])
     loop.run_agent("מה המצב?", fake)
     first = fake.seen[0]
     assert first[0]["role"] == "system"
     assert first[-1] == {"role": "user", "content": "מה המצב?"}
     assert {t["function"]["name"] for t in fake.tools} == {
-        "get_unit", "lookup_soldier", "build_report", "save_daily_report"}
+        "get_unit", "lookup_soldier", "build_report", "set_status", "save_daily_report"}
 
 
 def test_tool_result_is_sent_back_as_tool_message(fake_tools):

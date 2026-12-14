@@ -212,3 +212,10 @@ def test_unknown_name_sent_also_as_mention_alerts_once():
 def test_bad_id_without_unknown_name_still_alerts():
     rep = run([soldier("S1")], [m("S1", "here"), m("S99", "here")])
     assert codes(rep) == ["invalid_input"]
+
+
+def test_unit_with_pasted_message_counts_as_reported():
+    # מחלקת קשר לא שלחה הודעה בבסיס הנתונים, והשלישה הדביקה אותה בצ'אט (הבדיקה באפליקציה, 14.12)
+    rep = run([soldier("1"), soldier("2", unit="B")], [m("1", "here"), m("2", "here")], reported=("A",))
+    assert "unit_not_reported" not in codes(rep)
+    assert row(rep, "2")["status"] == "present"

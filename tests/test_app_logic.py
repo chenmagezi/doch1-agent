@@ -273,3 +273,36 @@ def test_changing_back_restores_the_warning():
     marked[1]["סטטוס"] = "חסר דיווח"
     again = al.mark_handled(marked, original)
     assert again[1]["לבדיקה"].startswith("⚠️") and again[1]["לבדיקה"].count("⚠️") == 1
+
+
+def test_status_counts_end_with_total_row():
+    total = al.status_counts_by_unit(REP, UNITS)[-1]
+    assert total == {"מסגרת": 'סה"כ', "נוכחים": "1 מתוך 3", "נוכח": 1, "גימלים": 1, "חסר דיווח": 1}
+
+
+def test_single_unit_has_no_total_row():
+    part = al.restrict(REP, ["U1"])
+    assert [line["מסגרת"] for line in al.status_counts_by_unit(part, UNITS)] == ["פלוגה א"]
+
+
+# ---------------------------------------------------------------- שינוי סטטוס דרך הסוכן
+def test_status_edits_only_successful_set_status():
+    steps = [{"tool": "set_status", "arguments": {}, "result": {"edit": {"soldier_id": "S1", "status": "home",
+                                                                          "status_label": "בבית"}}},
+             {"tool": "set_status", "arguments": {}, "result": {"error": "x"}},
+             {"tool": "build_report", "arguments": {}, "result": REP}]
+    assert [e["soldier_id"] for e in al.status_edits(steps)] == ["S1"]
+
+
+def test_apply_status_edits_changes_only_that_soldier():
+    table = al.editor_table(REVIEW_REP, UNITS)
+    out = al.apply_status_edits(table, [{"soldier_id": "S3", "status": "gimelim", "status_label": "גימלים",
+                                         "gimelim_days": 2},
+                                        {"soldier_id": "S99", "status": "home", "status_label": "בבית"}])
+    s3 = next(t for t in out if t["מספר"] == "S3")
+    assert s3["סטטוס"] == "גימלים" and s3["ימי גימלים"] == 2
+    assert [t["סטטוס"] for t in out if t["מספר"] != "S3"] == [t["סטטוס"] for t in table if t["מספר"] != "S3"]
+
+
+def test_help_has_example_questions():
+    assert "שאלות לדוגמה" in al.HELP_TEXT and "אשר ושמור" in al.HELP_TEXT

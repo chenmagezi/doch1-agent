@@ -19,6 +19,7 @@ EDITOR_COLUMNS = [*COLUMNS, REVIEW]
 # הטבלה של Streamlit מציירת משמאל לימין, ולכן מציגים את העמודות הפוך: "מספר" ו"שם" מימין
 DISPLAY_ORDER = EDITOR_COLUMNS[::-1]
 GENERAL = "כללי"
+TOTAL = 'סה"כ'
 
 
 def latest_report(steps: list[dict]) -> dict | None:
@@ -129,6 +130,24 @@ def still_to_check(table: list[dict]) -> int:
     return sum(line[REVIEW].startswith("⚠️") for line in table)
 
 
+def status_edits(steps: list[dict]) -> list[dict]:
+    """השינויים שהסוכן ביקש בסבב הזה (set_status שהצליח)."""
+    return [s["result"]["edit"] for s in steps if s.get("tool") == "set_status" and "edit" in (s.get("result") or {})]
+
+
+def apply_status_edits(table: list[dict], edits: list[dict]) -> list[dict]:
+    """מכניס לטבלה את השינויים מהסוכן. חייל שלא בטבלה (מסגרת אחרת) נשאר בחוץ."""
+    by_id = {e["soldier_id"]: e for e in edits}
+    out = []
+    for line in table:
+        e = by_id.get(line["מספר"])
+        if e:
+            line = {**line, "סטטוס": e["status_label"],
+                    "ימי גימלים": e.get("gimelim_days") if e["status"] == "gimelim" else None}
+        out.append(line)
+    return out
+
+
 def merge_edits(table: list[dict], edited: list[dict]) -> list[dict]:
     """מחזיר את הטבלה המלאה עם התיקונים מהטבלה המסוננת (לפי מספר אישי)."""
     by_id = {line["מספר"]: line for line in edited}
@@ -185,6 +204,12 @@ def status_counts_by_unit(report: dict, unit_names: dict[str, str]) -> list[dict
         for code in used:
             line[rules.label(code)] = sum(r["status"] == code for r in unit_rows)
         out.append(line)
+    if len(out) > 1:                                   # שורת סה"כ ליחידה כולה
+        units = report["summary"]["by_unit"].values()
+        total = {"מסגרת": TOTAL, "נוכחים": f"{sum(u['present'] for u in units)} מתוך {sum(u['total'] for u in units)}"}
+        for code in used:
+            total[rules.label(code)] = sum(line[rules.label(code)] for line in out)
+        out.append(total)
     return out
 
 
@@ -212,6 +237,31 @@ def example_questions(report_date: str) -> list[tuple[str, str]]:
         ("🔢 נוכחים לפי מסגרת", f"כמה נוכחים יש בכל מסגרת ב-{report_date}?"),
         ("✅ משימות להיום", f"מה המשימות שלי לתאריך {report_date}? (מה צריך לבדוק מול המפקדים)"),
     ]
+
+
+HELP_TEXT = """\
+**מה הסוכן עושה.** קורא את הודעות הוואטסאפ של המפקדים ובונה את דוח 1: סטטוס לכל חייל, כמה נוכחים בכל מסגרת,
+ומה צריך לבדוק מול המפקדים. הסטטוסים וההתראות מחושבים לפי כללים קבועים, לא לפי ניחוש של המודל.
+
+**איך עובדים, בקצרה**
+1. בוחרים תאריך בסרגל הצד.
+2. אם יש הודעה שלא נמצאת במערכת, מדביקים אותה בתיבה "הדבקת הודעות מפקדים". היא תצורף לשאלה הבאה.
+3. לוחצים "דוח 1 מלא". מתחת לתשובה מופיעים הסיכום, מה צריך לבדוק, והטבלה.
+4. בטבלה מתקנים מה שצריך. ⚠️ = לבדוק, ✅ = כבר עודכן. המתג מציג רק את מי שצריך לבדוק.
+5. "אשר ושמור" שומר את הדוח. בלי הלחיצה הזו שום דבר לא נשמר.
+
+**שאלות לדוגמה**
+- תכיני לי את דוח 1 להיום
+- תכיני דוח 1 רק של מחלקת קשר
+- כמה נוכחים יש בכל מסגרת?
+- מה המשימות שלי להיום?
+- מי בבית היום? / מי בגימלים?
+- מה הסטטוס של חן סלע? ומה היה אתמול?
+- תשני את חן סלע לשמ"פ סגור (משנה רק את הטבלה, עד "אשר ושמור")
+
+**מה הסוכן לא עושה.** לא שולח הודעות למפקדים, לא שומר בלי אישור, ולא עונה על דברים שאין עליהם מידע
+(שחרור, תשלום, תאריכי סבב). כשהוא לא בטוח למי הכוונה, הוא שואל.
+"""
 
 
 def with_pasted(question: str, pasted: str) -> str:
