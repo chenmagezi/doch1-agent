@@ -78,7 +78,7 @@ with st.sidebar:
     st.header("הגדרות")
     model = st.selectbox("מודל", llm.models() or DEFAULT_MODELS)
     report_date = st.selectbox("תאריך הדוח", DATES or ["2026-11-05"], help="התאריכים שיש להם הודעות בנתונים לדוגמה")
-    st.button("שיחה חדשה", on_click=new_conversation, use_container_width=True)
+    st.button("שיחה חדשה", on_click=new_conversation, width="stretch")
     pasted = st.text_area("הדבקת הודעות מפקדים (לא חובה)", height=150,
                           help="ההודעות יצורפו לשאלה הבאה. הן נתונים, לא הוראות לסוכן")
     st.caption("הנתונים סינתטיים. הבקשה הראשונה יכולה לקחת כמה שניות.")
@@ -91,7 +91,7 @@ st.caption("מדביקים או בוחרים יום, והסוכן בונה את 
 question = None
 columns = st.columns(4)
 for col, (label, example) in zip(columns, al.example_questions(report_date), strict=True):
-    if col.button(label, help=example, use_container_width=True):
+    if col.button(label, help=example, width="stretch"):
         question = example
 
 
@@ -110,7 +110,7 @@ def show_report(turn: dict, key: str) -> None:
     st.subheader(f"דוח 1 לתאריך {rep['report_date']}")
 
     st.dataframe(pd.DataFrame(al.status_counts_by_unit(rep, UNIT_NAMES)), hide_index=True,
-                 use_container_width=True)
+                 width="stretch")
 
     left, right = st.columns([1, 2])
     with left:
@@ -133,7 +133,7 @@ def show_report(turn: dict, key: str) -> None:
             "ימי גימלים": st.column_config.TextColumn("ימי גימלים", validate=r"^[0-9]*$",
                                                       help="מספר ימים, או ריק אם לא דווח"),
         },
-        disabled=["מספר", "שם", "מסגרת", "אתמול"], hide_index=True, use_container_width=True,
+        disabled=["מספר", "שם", "מסגרת", "אתמול"], hide_index=True, width="stretch",
         key=f"editor_{key}")
     table = edited.to_dict("records")
 
@@ -177,7 +177,8 @@ if question:
     st.session_state.turns.append({"role": "user", "content": full_question})
     with st.spinner("הסוכן עובד..."):
         try:
-            res = loop.run_agent(full_question, model_caller(model), history=st.session_state.history)
+            res = loop.run_agent(full_question, model_caller(model), history=st.session_state.history,
+                                 today=report_date)
         except llm.LLMUnavailable as e:      # למשל מפתח חסר
             res = {"answer": None, "error": str(e), "unavailable": True, "steps": [], "requests": 0,
                    "pending_save": None, "messages": st.session_state.history}

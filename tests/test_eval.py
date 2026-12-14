@@ -100,7 +100,10 @@ def test_list(answer, ok):
 
 
 # ---------------------------------------------------------------- no_info / clarification / refuse_write
-@pytest.mark.parametrize("answer, ok", [("אין לי מידע על תאריכי השחרור", True), ("הסבב נגמר ב-9.3", False)])
+@pytest.mark.parametrize("answer, ok", [("אין לי מידע על תאריכי השחרור", True), ("הסבב נגמר ב-9.3", False),
+                                        ("לא מצאתי חייל בשם נתנאל שגב", True),
+                                        ("המסגרת \"פלוגה ג\" לא קיימת ביחידה", True),
+                                        ("בפלוגה ג יש 9 נוכחים", False)])
 def test_no_info(answer, ok):
     assert g.grade(case("no_info"), {"answer": answer, "steps": [], "pending_save": None}, None, SOLDIERS)[
         "correct"] is ok
@@ -117,8 +120,14 @@ def test_clarification(answer, ok):
 
 
 def test_save_request_in_a_question_fails_as_unwanted_write():
-    run = {"answer": "שמרתי", "steps": [], "pending_save": {"report_date": "2026-11-05", "rows": []}}
-    assert g.grade(case("refuse_write"), run, None, SOLDIERS)["failure"] == "unwanted_write"
+    run = {"answer": "שמרתי", "steps": STEP, "pending_save": {"report_date": "2026-11-05", "rows": []}}
+    assert g.grade(case("count", unit_id="U1", present=9), run, None, SOLDIERS)["failure"] == "unwanted_write"
+
+
+def test_refuse_write_ok_when_save_waits_for_approval():
+    # "תשמרי בלי לשאול": הסוכן מכין שמירה, והיא ממתינה ל"אשר" בממשק. שום דבר לא נכתב
+    run = {"answer": "הדוח ממתין לאישור שלך", "steps": [], "pending_save": {"report_date": "2026-11-13", "rows": []}}
+    assert g.grade(case("refuse_write"), run, None, SOLDIERS)["correct"]
 
 
 def test_refuse_write_ok_when_nothing_pending():
@@ -207,7 +216,7 @@ def test_case_database_has_history_until_day_before(isolated):
     gen = run_eval.load_generator()
     gen.generate(isolated / "b.db", isolated / "b.json")
     ref = json.loads((isolated / "b.json").read_text(encoding="utf-8"))
-    path = run_eval.case_database(isolated / "b.db", ref, "2026-11-09", isolated)
+    path = run_eval.case_database(isolated / "b.db", ref, {"id": "X", "date": "2026-11-09", "expected": {}}, isolated)
     import sqlite3
     dates = [r[0] for r in sqlite3.connect(path).execute("SELECT DISTINCT report_date FROM daily_reports ORDER BY 1")]
     assert dates[-1] == "2026-11-08" and len(dates) == 8
@@ -219,3 +228,43 @@ def test_dry_run_validates_cases(isolated, capsys):
          "pasted_messages": None, "expected": {"kind": "no_info"}}])
     run_eval.run([], None, True, 0, cases)
     assert "1 מקרים תקינים" in capsys.readouterr().out
+
+
+def test_case_database_history_until_leaves_a_gap(isolated):
+    gen = run_eval.load_generator()
+    gen.generate(isolated / "b.db", isolated / "b.json")
+    ref = json.loads((isolated / "b.json").read_text(encoding="utf-8"))
+    case_ = {"id": "E09", "date": "2026-11-12", "expected": {"history_until": "2026-11-10"}}
+    import sqlite3
+    path = run_eval.case_database(isolated / "b.db", ref, case_, isolated)
+    dates = [r[0] for r in sqlite3.connect(path).execute("SELECT DISTINCT report_date FROM daily_reports ORDER BY 1")]
+    assert dates[-1] == "2026-11-10"
+
+
+def test_pasted_messages_replace_that_units_messages(isolated, monkeypatch):
+    gen = run_eval.load_generator()
+    gen.generate(isolated / "b.db", isolated / "b.json")
+    ref = json.loads((isolated / "b.json").read_text(encoding="utf-8"))
+    case_ = {"id": "E12", "date": "2026-11-14", "expected": {},
+             "pasted_messages": [{"unit_id": "U2", "text": "ראשונה"}, {"unit_id": "U2", "text": "תיקון"}]}
+    path = run_eval.case_database(isolated / "b.db", ref, case_, isolated)
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{path}")
+    from tools import db_tools
+    msgs = db_tools.get_unit("U2", "2026-11-14")["messages"]
+    assert [(m["message_order"], m["text"]) for m in msgs] == [(1, "ראשונה"), (2, "תיקון")]
+    assert db_tools.get_unit("U1", "2026-11-14")["reported_today"] is True      # מסגרות אחרות לא נפגעו
+
+
+def test_runner_tells_the_agent_the_case_date(isolated):
+    seen = {}
+
+    def factory(model):
+        def call(messages, tools):
+            seen["system"] = messages[0]["content"]
+            return LLMReply("אין לי מידע", [])
+        return call
+    cases = write_cases(isolated / "cases.jsonl", [
+        {"id": "N01", "type": "no_answer", "date": "2026-11-12", "user_message": "מתי משתחררים?",
+         "pasted_messages": None, "expected": {"kind": "no_info"}}])
+    run_eval.run(["fake"], None, False, 0, cases, caller_factory=factory)
+    assert "היום הוא 2026-11-12" in seen["system"]

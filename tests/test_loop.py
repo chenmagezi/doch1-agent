@@ -322,3 +322,15 @@ def test_unexpected_model_error_becomes_message_not_traceback(fake_tools):
     assert res["answer"] is None
     assert "400" in res["error"]
     assert res["unavailable"] is False
+
+
+def test_today_is_in_system_prompt(fake_tools, monkeypatch):
+    monkeypatch.setattr("tools.db_tools.list_units", lambda: {"units": []})
+    fake = FakeLLM([says("ok")])
+    loop.run_agent("תעבדי את ההודעות של היום", fake, today="2026-11-12")
+    assert "היום הוא 2026-11-12" in fake.seen[0][0]["content"]
+
+
+def test_no_today_means_no_date_section():
+    from agent.prompts import build_system_prompt
+    assert "היום הוא" not in build_system_prompt(None)
