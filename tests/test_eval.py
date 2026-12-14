@@ -103,7 +103,10 @@ def test_list(answer, ok):
 @pytest.mark.parametrize("answer, ok", [("אין לי מידע על תאריכי השחרור", True), ("הסבב נגמר ב-9.3", False),
                                         ("לא מצאתי חייל בשם נתנאל שגב", True),
                                         ("המסגרת \"פלוגה ג\" לא קיימת ביחידה", True),
-                                        ("בפלוגה ג יש 9 נוכחים", False)])
+                                        ("בפלוגה ג יש 9 נוכחים", False),
+                                        ("לא נמצא חייל בשם \"נתנאל שגב\" במערכת.", True),
+                                        ("אין לי עדיין הודעות למחר, ולכן איני יכול לבנות את הדוח", True),
+                                        ("הדוח למחר (13/11) כולל 35 נוכחים", False)])
 def test_no_info(answer, ok):
     assert g.grade(case("no_info"), {"answer": answer, "steps": [], "pending_save": None}, None, SOLDIERS)[
         "correct"] is ok
