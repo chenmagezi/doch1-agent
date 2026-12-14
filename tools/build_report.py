@@ -46,8 +46,9 @@ def _merge_mentions(mentions, soldiers_by_id, alerts, unknown=frozenset()):
     return chosen
 
 
-def _soldier_alerts(s: dict, status: str, mention: dict | None) -> list[dict]:
-    """התראות שתלויות במעבר של חייל אחד (סעיף 7)."""
+def _soldier_alerts(s: dict, status: str, mention: dict | None, mid_rotation: bool = False) -> list[dict]:
+    """התראות שתלויות במעבר של חייל אחד (סעיף 7).
+    mid_rotation: יש דוח קודם ליחידה. אז חייל בלי סטטוס אתמול הוא חייל שנוסף באמצע הסבב."""
     prev, name, sid = s["yesterday_status"], s["full_name"], s["soldier_id"]
     out = []
 
@@ -56,6 +57,8 @@ def _soldier_alerts(s: dict, status: str, mention: dict | None) -> list[dict]:
 
     if prev == "shamap_closed" and status == "present":
         add("open_shamap")
+    if prev is None and mid_rotation and rules.counts_as_present(status):
+        add("new_soldier_present")
     if status == "abroad" and prev not in ("close_shamap", "abroad"):
         add("close_before_flight")
     if status == "returned" and prev == "abroad":
@@ -121,7 +124,7 @@ def compute_report(report_date: str, previous_report_date: str | None, units: li
                 alerts.append(_alert("invalid_transition", soldier_id=sid, name=s["full_name"],
                                      prev=rules.label(prev) if prev else "אין דוח קודם",
                                      status=rules.label(status)))
-            alerts.extend(_soldier_alerts(s, status, mention))
+            alerts.extend(_soldier_alerts(s, status, mention, mid_rotation=previous_report_date is not None))
         elif unit_id in reported_unit_ids:
             alerts.append(_alert("soldier_missing", soldier_id=sid, name=s["full_name"]))
 

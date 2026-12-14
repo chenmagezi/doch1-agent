@@ -130,9 +130,22 @@ def still_to_check(table: list[dict]) -> int:
     return sum(line[REVIEW].startswith("⚠️") for line in table)
 
 
-def status_edits(steps: list[dict]) -> list[dict]:
-    """השינויים שהסוכן ביקש בסבב הזה (set_status שהצליח)."""
-    return [s["result"]["edit"] for s in steps if s.get("tool") == "set_status" and "edit" in (s.get("result") or {})]
+def proposed_edits(pending_save: dict | None, report: dict | None) -> list[dict]:
+    """השורות שהסוכן הציע (save_daily_report) שבהן הסטטוס שונה ממה ש-build_report קבע.
+    כך "תשני את חן לשמ"פ סגור" נכנס לטבלה, והצעה לשמור את כל הדוח לא דורסת תיקונים ידניים."""
+    if not pending_save or not report:
+        return []
+    built = {r["soldier_id"]: r for r in report["rows"]}
+    out = []
+    for row in pending_save.get("rows") or []:
+        sid, status = row.get("soldier_id"), row.get("status")
+        if sid not in built or status not in rules.STATUSES:
+            continue
+        days = row.get("gimelim_days")
+        new_days = status == "gimelim" and days not in (None, built[sid].get("gimelim_days"))
+        if status != built[sid]["status"] or new_days:
+            out.append({"soldier_id": sid, "status": status, "status_label": rules.label(status), "gimelim_days": days})
+    return out
 
 
 def apply_status_edits(table: list[dict], edits: list[dict]) -> list[dict]:
@@ -249,6 +262,7 @@ HELP_TEXT = """\
 3. לוחצים "דוח 1 מלא". מתחת לתשובה מופיעים הסיכום, מה צריך לבדוק, והטבלה.
 4. בטבלה מתקנים מה שצריך. ⚠️ = לבדוק, ✅ = כבר עודכן. המתג מציג רק את מי שצריך לבדוק.
 5. "אשר ושמור" שומר את הדוח. בלי הלחיצה הזו שום דבר לא נשמר.
+6. חייל שהגיע באמצע הסבב: "➕ הוספת חייל" בסרגל הצד.
 
 **שאלות לדוגמה**
 - תכיני לי את דוח 1 להיום

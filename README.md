@@ -53,12 +53,15 @@ python data/generate.py
 streamlit run app.py
 ```
 
-צריך קובץ `.env` (לא נמצא ב-repo) עם מפתח של Google AI Studio:
+צריך קובץ `.env` (לא נמצא ב-repo) עם מפתח של Google AI Studio. מעתיקים את `.env.example` ל-`.env`
+וממלאים. שמות המשתנים:
 
-```
-GEMINI_API_KEY=...
-LLM_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
-```
+| משתנה | חובה | מה זה |
+|---|---|---|
+| `GEMINI_API_KEY` | כן | מפתח של Google AI Studio |
+| `LLM_MODELS` | לא | המודלים לבחירה בסרגל הצד, מופרדים בפסיק. הראשון הוא ברירת המחדל |
+| `LLM_BASE_URL` | לא | ספק אחר שתואם OpenAI |
+| `DATABASE_URL`, `DATABASE_URL_RO` | לא | Supabase. בלעדיהם האפליקציה עובדת עם SQLite מקומי |
 
 ## הערכה
 

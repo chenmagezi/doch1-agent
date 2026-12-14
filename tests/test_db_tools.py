@@ -403,14 +403,24 @@ def test_postgres_params_explains_what_is_wrong_without_password(bad, part):
     assert "pw" not in str(err.value)
 
 
-# ---- set_status: משנה רק את הטבלה שעל המסך ----
-def test_set_status_returns_edit_and_writes_nothing(database):
-    before = stored(database, "2026-11-07")
-    out = db_tools.set_status("S1", "shamap_closed")
-    assert out["edit"]["status_label"] == 'שמ"פ סגור' and out["edit"]["soldier_id"] == "S1"
-    assert stored(database, "2026-11-07") == before
+# ---- add_soldier: חייל שהגיע באמצע הסבב (רק מהטופס בממשק) ----
+def test_add_soldier_gets_next_id_and_is_found(database):
+    out = db_tools.add_soldier("  דנה   שקד ", "B", "f", nicknames="שקדי, ", role="קשרית")
+    sid = out["added"]["soldier_id"]
+    assert out["added"]["full_name"] == "דנה שקד"
+    assert db_tools.lookup_soldier("שקדי")["match"]["soldier_id"] == sid
+    assert sid in {s["soldier_id"] for s in db_tools.get_unit("B", "2026-11-07")["soldiers"]}
 
 
-def test_set_status_rejects_unknown_soldier_and_status(database):
-    assert "error" in db_tools.set_status("S999", "home")
-    assert "error" in db_tools.set_status("S1", "vacation")
+def test_add_soldier_refuses_bad_input_and_duplicates(database):
+    assert "error" in db_tools.add_soldier("דנה", "B", "f")             # בלי שם משפחה
+    assert "error" in db_tools.add_soldier("דנה שקד", "Z", "f")         # מסגרת לא קיימת
+    assert "error" in db_tools.add_soldier("דנה שקד", "B", "x")
+    db_tools.add_soldier("דנה שקד", "B", "f")
+    assert "error" in db_tools.add_soldier("דנה שקד", "B", "f")
+
+
+def test_agent_cannot_add_soldiers():
+    from tools import registry
+    assert "add_soldier" not in registry.RUNNABLE
+    assert "add_soldier" not in {t["function"]["name"] for t in registry.TOOL_SCHEMAS}
