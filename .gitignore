@@ -5,7 +5,6 @@
 # קבצים שנוצרים מ-data/generate.py (מריצים אותו מחדש במקום לשמור)
 data/*.db
 eval/reference.json
-eval/results/
 
 # פייתון
 __pycache__/
@@ -15,3 +14,4 @@ __pycache__/
 htmlcov/
 .ruff_cache/
 .venv/
+supabase_secrets.txt
