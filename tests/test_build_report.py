@@ -200,3 +200,15 @@ def test_summary_counts():
     assert rep["summary"]["by_status"] == {"present": 1, "leaving_home": 1, "home": 1, "missing": 1}
     assert rep["summary"]["by_unit"]["A"] == {"present": 2, "total": 3}
     assert rep["summary"]["by_unit"]["B"] == {"present": 0, "total": 1}
+
+
+def test_unknown_name_sent_also_as_mention_alerts_once():
+    # המודל שלח "דני שמש" גם ב-unknown_names וגם כאזכור. מספיקה התראה אחת (הבדיקה באפליקציה, 14.12)
+    rep = run([soldier("S1")], [m("S1", "here"), m("דני שמש", "here")],
+              unknown=[{"unit_id": "A", "name": "דני שמש"}])
+    assert codes(rep) == ["unknown_name"]
+
+
+def test_bad_id_without_unknown_name_still_alerts():
+    rep = run([soldier("S1")], [m("S1", "here"), m("S99", "here")])
+    assert codes(rep) == ["invalid_input"]
