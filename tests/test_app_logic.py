@@ -91,14 +91,14 @@ def test_csv_opens_in_excel_with_hebrew():
 # ---------------------------------------------------------------- שאלות לדוגמה והדבקה
 def test_example_questions_short_labels_full_questions():
     qs = al.example_questions("2026-11-07")
-    assert 3 <= len(qs) <= 5
+    assert len(qs) == 3
     assert all(len(label) <= 22 for label, _ in qs)            # נכנס בכפתור בלי להיחתך
-    assert all("2026-11-07" in q for _, q in qs[:-1])
+    assert all("2026-11-07" in q for _, q in qs)
 
 
 def test_display_order_puts_name_on_the_right():
     assert al.DISPLAY_ORDER[-1] == "מספר" and al.DISPLAY_ORDER[-2] == "שם"
-    assert sorted(al.DISPLAY_ORDER) == sorted(al.COLUMNS)
+    assert sorted(al.DISPLAY_ORDER) == sorted(al.EDITOR_COLUMNS)
 
 
 def test_gimelim_days_pandas_na_is_empty():
@@ -178,3 +178,98 @@ def test_counts_add_up_to_unit_size():
 
 def test_present_chart_rows_explicit_columns():
     assert al.present_chart_rows(REP, UNITS) == [{"מסגרת": "פלוגה א", "נוכחים": 1}, {"מסגרת": "פלוגה ב", "נוכחים": 0}]
+
+
+# ---------------------------------------------------------------- דוח של מסגרת אחת
+def two_units(u1_sources, u2_sources):
+    second = [{**r, "soldier_id": "T" + r["soldier_id"]} for r in rows_with(u2_sources, "U2")]
+
+    def totals(sources):
+        return {"present": sources.count("mentioned"), "total": len(sources)}
+    return report(rows_with(u1_sources, "U1") + second,
+                  summary={"by_unit": {"U1": totals(u1_sources), "U2": totals(u2_sources)}})
+
+
+def test_single_unit_report_shows_only_that_unit():
+    rep = two_units(["missing"] * 12, ["mentioned"] * 11 + ["missing"])     # "דוח 1 רק של מחלקת קשר"
+    assert al.focus_units(rep) == ["U2"]
+    part = al.restrict(rep, ["U2"])
+    assert {r["unit_id"] for r in part["rows"]} == {"U2"}
+    assert part["summary"]["present_total"] == 11 and list(part["summary"]["by_unit"]) == ["U2"]
+
+
+def test_full_report_keeps_all_units_even_a_weak_one():
+    rep = two_units(["mentioned"] * 12, ["mentioned"] * 4 + ["missing"] * 8)
+    assert al.focus_units(rep) == ["U1", "U2"]
+
+
+def test_question_about_one_soldier_shows_nothing():
+    rep = two_units(["mentioned"] + ["missing"] * 11, ["missing"] * 12)
+    assert al.focus_units(rep) == []
+
+
+def test_restrict_keeps_general_alerts_and_drops_other_units():
+    rep = {**REP, "alerts": [{"code": "report_gap", "message": "חסר דוח"},
+                             {"code": "soldier_missing", "soldier_id": "S3", "message": "חסר S3"},
+                             {"code": "unit_not_reported", "unit_id": "U1", "message": "U1 לא דיווחה"}]}
+    assert [a["message"] for a in al.restrict(rep, ["U2"])["alerts"]] == ["חסר דוח", "חסר S3"]
+
+
+# ---------------------------------------------------------------- התראות לפי מסגרת
+def test_alerts_grouped_general_first_then_unit_order():
+    rep = {**REP, "alerts": [{"code": "soldier_missing", "soldier_id": "S3", "message": "חסר S3"},
+                             {"code": "report_gap", "message": "חסר דוח"},
+                             {"code": "gimelim_new", "soldier_id": "S2", "message": "גימלים S2"}]}
+    assert al.alerts_by_unit(rep, UNITS) == [("כללי", ["חסר דוח"]), ("פלוגה א", ["גימלים S2"]),
+                                             ("פלוגה ב", ["חסר S3"])]
+
+
+# ---------------------------------------------------------------- מי לבדיקה
+REVIEW_REP = {**REP, "alerts": REP["alerts"] + [{"code": "gimelim_new", "soldier_id": "S2", "message": "לבדוק גימלים"}]}
+
+
+def test_review_reasons_missing_and_alerts():
+    reasons = al.review_reasons(REVIEW_REP)
+    assert set(reasons) == {"S2", "S3"}
+    assert "חסר דיווח" in reasons["S3"] and "לבדוק גימלים" in reasons["S2"]
+    assert reasons["S3"].count("חסר") == 1                       # "חסר דיווח" לא מופיע פעמיים
+
+
+def test_editor_table_puts_review_rows_first_and_can_filter():
+    table = al.editor_table(REVIEW_REP, UNITS)
+    assert [t["מספר"] for t in table] == ["S2", "S3", "S1"]
+    assert [t["מספר"] for t in al.editor_table(REVIEW_REP, UNITS, only_review=True)] == ["S2", "S3"]
+
+
+def test_merge_edits_from_filtered_table():
+    full = al.editor_table(REVIEW_REP, UNITS)
+    edited = [dict(t) for t in al.editor_table(REVIEW_REP, UNITS, only_review=True)]
+    edited[1]["סטטוס"] = "בבית"
+    merged = al.merge_edits(full, edited)
+    assert len(merged) == 3 and next(t for t in merged if t["מספר"] == "S3")["סטטוס"] == "בבית"
+
+
+def test_csv_leaves_out_review_column():
+    data = al.to_csv(al.editor_table(REVIEW_REP, UNITS)).decode("utf-8-sig")
+    assert "לבדיקה" not in data.splitlines()[0]
+
+
+def test_fixed_soldier_marked_handled_and_stays_in_place():
+    table = al.editor_table(REVIEW_REP, UNITS)
+    original = {t["מספר"]: t["סטטוס"] for t in table}
+    assert al.still_to_check(table) == 2
+    table[1]["סטטוס"] = "נוכח"                      # S3 היה "חסר דיווח", והשלישה עדכנה
+    marked = al.mark_handled(table, original)
+    assert [t["מספר"] for t in marked] == ["S2", "S3", "S1"]
+    assert marked[1]["לבדיקה"].startswith("✅") and "חסר דיווח" in marked[1]["לבדיקה"]
+    assert al.still_to_check(marked) == 1
+
+
+def test_changing_back_restores_the_warning():
+    table = al.editor_table(REVIEW_REP, UNITS)
+    original = {t["מספר"]: t["סטטוס"] for t in table}
+    table[1]["סטטוס"] = "נוכח"
+    marked = al.mark_handled(table, original)
+    marked[1]["סטטוס"] = "חסר דיווח"
+    again = al.mark_handled(marked, original)
+    assert again[1]["לבדיקה"].startswith("⚠️") and again[1]["לבדיקה"].count("⚠️") == 1

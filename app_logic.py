@@ -13,9 +13,12 @@ from tools import rules
 NO_PREVIOUS = "אין דוח קודם"
 STATUS_OPTIONS = [label for label, _ in rules.STATUSES.values()] + [rules.MISSING_LABEL]
 _CODE_BY_LABEL = {label: code for code, (label, _) in rules.STATUSES.items()}
-COLUMNS = ["מספר", "שם", "מסגרת", "אתמול", "סטטוס", "ימי גימלים"]
+COLUMNS = ["מספר", "שם", "מסגרת", "אתמול", "סטטוס", "ימי גימלים"]      # מה שנשמר ויוצא ל-CSV
+REVIEW = "לבדיקה"                                                     # רק בטבלה שעל המסך
+EDITOR_COLUMNS = [*COLUMNS, REVIEW]
 # הטבלה של Streamlit מציירת משמאל לימין, ולכן מציגים את העמודות הפוך: "מספר" ו"שם" מימין
-DISPLAY_ORDER = COLUMNS[::-1]
+DISPLAY_ORDER = EDITOR_COLUMNS[::-1]
+GENERAL = "כללי"
 
 
 def latest_report(steps: list[dict]) -> dict | None:
@@ -27,18 +30,109 @@ def latest_report(steps: list[dict]) -> dict | None:
     return None
 
 
-FULL_REPORT_MIN_SHARE = 0.5   # דוח שמכסה פחות מחצי מהחיילים במסגרות שדיווחו הוא חישוב עזר, לא דוח 1
+FULL_REPORT_MIN_SHARE = 0.5   # מסגרת שפחות מחצי מהחיילים שלה הוזכרו היא חישוב עזר, לא דוח
+
+
+def _coverage(rows: list[dict]) -> float:
+    return sum(r["source"] != "missing" for r in rows) / len(rows) if rows else 0.0
+
+
+def focus_units(report: dict) -> list[str]:
+    """אילו מסגרות להציג כדוח 1.
+    - דוח מלא (לפחות חצי מהחיילים במסגרות שדיווחו הוזכרו): כל המסגרות.
+    - דוח של מסגרת אחת ("דוח 1 רק של מחלקת קשר"): רק המסגרות שלפחות חצי מהן הוזכרו.
+    - שאלה כמו "מה הסטטוס של יוסי": הסוכן בונה דוח עם יוסי בלבד, ואז אף מסגרת לא מוצגת,
+      כדי שהדוח החלקי לא יבלבל ולא יישמר."""
+    not_reported = {a["unit_id"] for a in report["alerts"] if a["code"] == "unit_not_reported"}
+    units = list(report["summary"]["by_unit"]) or sorted({r["unit_id"] for r in report["rows"]})
+    rows = [r for r in report["rows"] if r["unit_id"] not in not_reported]
+    if rows and _coverage(rows) >= FULL_REPORT_MIN_SHARE:
+        return units
+    return [u for u in units
+            if _coverage([r for r in report["rows"] if r["unit_id"] == u]) >= FULL_REPORT_MIN_SHARE]
 
 
 def is_full_report(report: dict) -> bool:
-    """האם להציג את הדוח כדוח 1. כשהסוכן עונה על שאלה כמו "מה הסטטוס של יוסי", הוא בונה דוח רק עם יוסי,
-    ושאר החיילים יוצאים "חסר דיווח". דוח כזה לא מוצג כדוח (רק בצעדי הסוכן), כדי שלא יבלבל ולא יישמר."""
-    reported = {a["unit_id"] for a in report["alerts"] if a["code"] == "unit_not_reported"}
-    rows = [r for r in report["rows"] if r["unit_id"] not in reported]
-    if not rows:
-        return False
-    covered = sum(r["source"] != "missing" for r in rows)
-    return covered / len(rows) >= FULL_REPORT_MIN_SHARE
+    """האם יש בדוח משהו להציג כדוח 1 (ראו focus_units)."""
+    return bool(focus_units(report))
+
+
+def _alert_unit(alert: dict, unit_of: dict[str, str]) -> str | None:
+    return unit_of.get(alert.get("soldier_id")) or alert.get("unit_id")
+
+
+def restrict(report: dict, unit_ids: list[str]) -> dict:
+    """הדוח רק עם המסגרות שנבחרו: שורות, התראות (וההתראות הכלליות) וסיכום."""
+    keep = set(unit_ids)
+    unit_of = {r["soldier_id"]: r["unit_id"] for r in report["rows"]}
+    rows = [r for r in report["rows"] if r["unit_id"] in keep]
+    alerts = [a for a in report["alerts"] if _alert_unit(a, unit_of) in keep or _alert_unit(a, unit_of) is None]
+    by_unit = {u: v for u, v in report["summary"]["by_unit"].items() if u in keep}
+    return {**report, "rows": rows, "alerts": alerts,
+            "summary": {**report["summary"], "by_unit": by_unit,
+                        "present_total": sum(v["present"] for v in by_unit.values())}}
+
+
+def alerts_by_unit(report: dict, unit_names: dict[str, str]) -> list[tuple[str, list[str]]]:
+    """ההתראות מקובצות: קודם הכלליות (למשל "חסר דוח"), ואז לפי סדר המסגרות."""
+    unit_of = {r["soldier_id"]: r["unit_id"] for r in report["rows"]}
+    order = list(report["summary"]["by_unit"])
+    groups: dict[str | None, list[str]] = {}
+    for alert in report["alerts"]:
+        groups.setdefault(_alert_unit(alert, unit_of), []).append(alert["message"])
+    out = [(GENERAL, groups.pop(None))] if None in groups else []
+    for uid in order + sorted(u for u in groups if u not in order):
+        if uid in groups:
+            out.append((unit_names.get(uid, uid), groups[uid]))
+    return out
+
+
+def review_reasons(report: dict) -> dict[str, str]:
+    """לכל חייל שצריך לבדוק: למה. חסר דיווח, או התראה שנוגעת לו."""
+    out: dict[str, list[str]] = {}
+    for r in report["rows"]:
+        if r["status"] is None:
+            out.setdefault(r["soldier_id"], []).append(rules.MISSING_LABEL)
+    for alert in report["alerts"]:
+        sid = alert.get("soldier_id")
+        if sid and alert["code"] != "soldier_missing":
+            out.setdefault(sid, []).append(alert["message"])
+    return {sid: "⚠️ " + " · ".join(reasons) for sid, reasons in out.items()}
+
+
+def editor_table(report: dict, unit_names: dict[str, str], only_review: bool = False) -> list[dict]:
+    """הטבלה לעריכה: מי שצריך לבדוק למעלה, עם הסיבה. only_review: רק הם."""
+    reasons = review_reasons(report)
+    table = [{**line, REVIEW: reasons.get(line["מספר"], "")} for line in report_table(report, unit_names)]
+    table.sort(key=lambda line: line[REVIEW] == "")          # מיון יציב: מי שלבדיקה קודם, ואז הסדר הרגיל
+    return [line for line in table if line[REVIEW]] if only_review else table
+
+
+HANDLED = "✅ עודכן"
+
+
+def mark_handled(table: list[dict], original: dict[str, str]) -> list[dict]:
+    """חייל שצריך לבדוק ושהסטטוס שלו שונה ביד מסומן ✅, כדי שיהיה ברור מה כבר טופל.
+    original: {מספר: הסטטוס כפי שהסוכן בנה}. השורה נשארת במקום, כדי שהטבלה לא תקפוץ בזמן עריכה."""
+    out = []
+    for line in table:
+        reason = line[REVIEW].removeprefix("⚠️ ").removeprefix(HANDLED + " · ")
+        if not reason:
+            out.append(line)
+            continue
+        changed = line["סטטוס"] != original.get(line["מספר"], line["סטטוס"])
+        out.append({**line, REVIEW: f"{HANDLED} · {reason}" if changed else f"⚠️ {reason}"})
+    return out
+
+
+def still_to_check(table: list[dict]) -> int:
+    return sum(line[REVIEW].startswith("⚠️") for line in table)
+
+
+def merge_edits(table: list[dict], edited: list[dict]) -> list[dict]:
+    """מחזיר את הטבלה המלאה עם התיקונים מהטבלה המסוננת (לפי מספר אישי)."""
+    by_id = {line["מספר"]: line for line in edited}
+    return [{**line, **by_id.get(line["מספר"], {})} for line in table]
 
 
 def report_table(report: dict, unit_names: dict[str, str]) -> list[dict]:
@@ -105,7 +199,7 @@ def alert_messages(report: dict) -> list[str]:
 
 def to_csv(table: list[dict]) -> bytes:
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=COLUMNS)
+    writer = csv.DictWriter(out, fieldnames=COLUMNS, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(table)
     return out.getvalue().encode("utf-8-sig")   # עם BOM, כדי ש-Excel יציג עברית נכון
@@ -116,8 +210,7 @@ def example_questions(report_date: str) -> list[tuple[str, str]]:
     return [
         ("📋 דוח 1 מלא", f"תכיני לי את דוח 1 לתאריך {report_date}"),
         ("🔢 נוכחים לפי מסגרת", f"כמה נוכחים יש בכל מסגרת ב-{report_date}?"),
-        ("❓ מה הסטטוס של יוסי?", f"מה הסטטוס של יוסי בפלוגה א ב-{report_date}?"),   # שני "יוסי": הסוכן צריך לשאול
-        ("🚫 מתי נגמר הסבב?", "מתי מסתיים סבב המילואים?"),                              # אין מידע: הסוכן צריך לומר
+        ("✅ משימות להיום", f"מה המשימות שלי לתאריך {report_date}? (מה צריך לבדוק מול המפקדים)"),
     ]
 
 

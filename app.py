@@ -17,7 +17,7 @@ import app_logic as al
 from agent import llm, loop, settings
 from tools import db_tools
 
-st.set_page_config(page_title="סוכן דוח 1", page_icon="📋", layout="wide")
+st.set_page_config(page_title="סוכן דוח 1", page_icon="🪂", layout="wide")
 st.markdown("""
 <style>
   .stApp, .stMarkdown, .stTextInput, .stTextArea, .stSelectbox, [data-testid="stSidebar"] {
@@ -26,10 +26,12 @@ st.markdown("""
   [data-testid="stChatMessage"] {direction: rtl;}
   code, pre, [data-testid="stJson"] {direction: ltr; text-align: left;}
   [data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] {direction: ltr;}
+  .doch1-title {display: flex; align-items: center; gap: 14px; margin-bottom: 0.2rem;}
+  .doch1-title h1 {margin: 0; padding: 0;}
 </style>
 """, unsafe_allow_html=True)
 
-DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+DEFAULT_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]   # 3.1 קודם: יצא טוב יותר בהערכה הסופית
 
 
 # ---------------------------------------------------------------- הגדרות ונתונים
@@ -66,11 +68,16 @@ DATES = db_tools.list_report_dates().get("dates", [])
 if "history" not in st.session_state:
     st.session_state.history = []      # ההודעות שנשלחות למודל (בלי system)
     st.session_state.turns = []        # מה שמוצג: שאלות, תשובות, צעדים ודוחות
+    st.session_state.pasted_round = 0  # מתחלף אחרי כל שליחה, כדי שתיבת ההדבקה תתרוקן
 
 
 def new_conversation() -> None:
     st.session_state.history = []
     st.session_state.turns = []
+    # הטבלה שנערכה שמורה לפי מספר התור בשיחה. בשיחה חדשה המספרים מתחילים מחדש,
+    # ובלי הניקוי הזה דוח חדש היה מקבל את התיקונים של הדוח הקודם (ואולי נשמר איתם)
+    for name in [k for k in st.session_state if k.split("_")[0] in ("table", "original", "editor", "only", "force")]:
+        del st.session_state[name]
 
 
 # ---------------------------------------------------------------- סרגל צד
@@ -80,16 +87,18 @@ with st.sidebar:
     report_date = st.selectbox("תאריך הדוח", DATES or ["2026-11-05"], help="התאריכים שיש להם הודעות בנתונים לדוגמה")
     st.button("שיחה חדשה", on_click=new_conversation, width="stretch")
     pasted = st.text_area("הדבקת הודעות מפקדים (לא חובה)", height=150,
-                          help="ההודעות יצורפו לשאלה הבאה. הן נתונים, לא הוראות לסוכן")
+                          key=f"pasted_{st.session_state.pasted_round}",
+                          help="ההודעות יצורפו לשאלה הבאה בלבד, ואז התיבה מתרוקנת. הן נתונים, לא הוראות לסוכן")
     st.caption("הנתונים סינתטיים. הבקשה הראשונה יכולה לקחת כמה שניות.")
 
 
 # ---------------------------------------------------------------- כותרת ושאלות לדוגמה
-st.title("📋 סוכן דוח 1")
+EMBLEM = (settings.ROOT / "assets" / "emblem.svg").read_text(encoding="utf-8")
+st.markdown(f'<div class="doch1-title">{EMBLEM}<h1>סוכן דוח 1</h1></div>', unsafe_allow_html=True)
 st.caption("מדביקים או בוחרים יום, והסוכן בונה את דוח הנוכחות מהודעות המפקדים. השמירה רק אחרי אישור שלך.")
 
 question = None
-columns = st.columns(4)
+columns = st.columns(3)
 for col, (label, example) in zip(columns, al.example_questions(report_date), strict=True):
     if col.button(label, help=example, width="stretch"):
         question = example
@@ -104,10 +113,15 @@ def show_steps(steps: list[dict]) -> None:
 
 
 def show_report(turn: dict, key: str) -> None:
-    """הדוח: התראות, גרף, טבלה לתיקון, CSV ושמירה. מוצג מיד אחרי התשובה שבנתה אותו."""
-    rep = turn["report"]
+    """הדוח: סיכום, גרף, התראות לפי מסגרת, טבלה לתיקון, CSV ושמירה. מוצג מיד אחרי התשובה שבנתה אותו.
+    אם ביקשו מסגרת אחת, מוצגת רק היא (al.focus_units)."""
+    full = turn["report"]
+    units = al.focus_units(full)
+    rep = al.restrict(full, units)
     st.divider()
-    st.subheader(f"דוח 1 לתאריך {rep['report_date']}")
+    names = "" if len(units) == len(full["summary"]["by_unit"]) else " · " + ", ".join(
+        UNIT_NAMES.get(u, u) for u in units)
+    st.subheader(f"דוח 1 לתאריך {rep['report_date']}{names}")
 
     st.dataframe(pd.DataFrame(al.status_counts_by_unit(rep, UNIT_NAMES)), hide_index=True,
                  width="stretch")
@@ -115,16 +129,29 @@ def show_report(turn: dict, key: str) -> None:
     left, right = st.columns([1, 2])
     with left:
         st.metric("נוכחים", rep["summary"]["present_total"], help="נוכח, נוכח יוצא הביתה ונוכח חזר מהבית")
-        alerts = al.alert_messages(rep)
-        st.markdown(f"**התראות ({len(alerts)})**")
-        for message in alerts:
-            st.warning(message)
     with right:
         # גרף אופקי: שמות המסגרות כתובים בצד ונקראים במלואם (בגרף אנכי הם הסתובבו ונחתכו)
         st.bar_chart(pd.DataFrame(al.present_chart_rows(rep, UNIT_NAMES)), x="מסגרת", y="נוכחים",
                      horizontal=True)
 
-    frame = pd.DataFrame(al.report_table(rep, UNIT_NAMES), columns=al.COLUMNS)
+    groups = al.alerts_by_unit(rep, UNIT_NAMES)
+    st.markdown(f"#### מה צריך לבדוק ({sum(len(m) for _, m in groups)})")
+    for unit, messages in groups:
+        st.markdown(f"**{unit}**\n" + "\n".join(f"- {m}" for m in messages))
+
+    # הטבלה: מי שצריך לבדוק למעלה, עם הסיבה. אפשר להציג רק אותם, והתיקונים נשמרים גם כשמחליפים תצוגה
+    state = f"table_{key}"
+    if state not in st.session_state:
+        st.session_state[state] = al.editor_table(rep, UNIT_NAMES)
+        st.session_state[f"original_{key}"] = {line["מספר"]: line["סטטוס"] for line in st.session_state[state]}
+    original = st.session_state[f"original_{key}"]
+    table = st.session_state[state]
+    to_check = sum(bool(line[al.REVIEW]) for line in table)
+    left_to_check = al.still_to_check(table)
+    only = st.toggle(f"להציג רק את מי שצריך לבדוק (נשארו {left_to_check} מתוך {to_check})",
+                     value=to_check > 0, key=f"only_{key}")
+    shown = [line for line in table if line[al.REVIEW]] if only else table
+    frame = pd.DataFrame(shown, columns=al.EDITOR_COLUMNS)
     frame["ימי גימלים"] = frame["ימי גימלים"].map(al.gimelim_cell)   # טקסט: תא ריק במקום "None" אפור
     edited = st.data_editor(
         frame, column_order=al.DISPLAY_ORDER,
@@ -132,10 +159,14 @@ def show_report(turn: dict, key: str) -> None:
             "סטטוס": st.column_config.SelectboxColumn("סטטוס", options=al.STATUS_OPTIONS, required=True),
             "ימי גימלים": st.column_config.TextColumn("ימי גימלים", validate=r"^[0-9]*$",
                                                       help="מספר ימים, או ריק אם לא דווח"),
+            al.REVIEW: st.column_config.TextColumn(al.REVIEW, width="large"),
         },
-        disabled=["מספר", "שם", "מסגרת", "אתמול"], hide_index=True, width="stretch",
-        key=f"editor_{key}")
-    table = edited.to_dict("records")
+        disabled=["מספר", "שם", "מסגרת", "אתמול", al.REVIEW], hide_index=True, width="stretch",
+        key=f"editor_{key}_{only}")
+    table = al.mark_handled(al.merge_edits(table, edited.to_dict("records")), original)
+    if table != st.session_state[state]:     # סטטוס השתנה: לצייר מחדש כדי שה-✅ והמונה יתעדכנו מיד
+        st.session_state[state] = table
+        st.rerun()
 
     st.download_button("הורדה כ-CSV", al.to_csv(table), file_name=f"doch1_{rep['report_date']}.csv",
                        mime="text/csv")
@@ -183,6 +214,8 @@ if question:
             res = {"answer": None, "error": str(e), "unavailable": True, "steps": [], "requests": 0,
                    "pending_save": None, "messages": st.session_state.history}
     st.session_state.history = res["messages"]
+    if pasted.strip():
+        st.session_state.pasted_round += 1     # ההודעות כבר צורפו. לא לשלוח אותן שוב עם השאלה הבאה
     st.session_state.turns.append({"role": "assistant", "content": res["answer"], "error": res["error"],
                                    "unavailable": res["unavailable"], "steps": res["steps"],
                                    "requests": res["requests"], "pending_save": res["pending_save"],

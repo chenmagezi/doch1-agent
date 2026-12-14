@@ -19,13 +19,15 @@ def _alert(code: str, **fields) -> dict:
             "message": rules.ALERT_TEXTS[code].format(**fields_for_text)}
 
 
-def _merge_mentions(mentions, soldiers_by_id, alerts):
-    """מסנן קלט לא תקין, ולכל חייל משאיר את האזכור המאוחר ביותר (6.5)."""
+def _merge_mentions(mentions, soldiers_by_id, alerts, unknown=frozenset()):
+    """מסנן קלט לא תקין, ולכל חייל משאיר את האזכור המאוחר ביותר (6.5).
+    unknown: שמות שהמודל כבר העביר ב-unknown_names. אם הוא שלח את אותו שם גם כאזכור, לא מתריעים פעמיים."""
     by_soldier: dict[str, list[dict]] = {}
     for mention in mentions:
         sid, event = mention.get("soldier_id"), mention.get("event")
         if sid not in soldiers_by_id:
-            alerts.append(_alert("invalid_input", detail=f"חייל לא קיים: {sid}"))
+            if sid not in unknown:
+                alerts.append(_alert("invalid_input", detail=f"חייל לא קיים: {sid}"))
             continue
         if event not in rules.EVENTS:
             alerts.append(_alert("invalid_input", detail=f"אירוע לא מוכר: {event}"))
@@ -96,7 +98,8 @@ def compute_report(report_date: str, previous_report_date: str | None, units: li
         if unit["unit_id"] not in reported_unit_ids:
             alerts.append(_alert("unit_not_reported", unit_id=unit["unit_id"], unit=unit["name"]))
 
-    chosen = _merge_mentions(mentions, soldiers_by_id, alerts)
+    unknown = frozenset(item.get("name") for item in unknown_names)
+    chosen = _merge_mentions(mentions, soldiers_by_id, alerts, unknown)
 
     rows = []
     for s in soldiers:
