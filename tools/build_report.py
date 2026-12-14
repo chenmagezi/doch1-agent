@@ -94,12 +94,14 @@ def compute_report(report_date: str, previous_report_date: str | None, units: li
         if gap > 1:
             alerts.append(_alert("report_gap", date=previous_report_date))
 
+    unknown = frozenset(item.get("name") for item in unknown_names)
+    chosen = _merge_mentions(mentions, soldiers_by_id, alerts, unknown)
+    # מסגרת שהמודל העביר עליה אזכורים דיווחה, גם אם ההודעה שלה לא בבסיס הנתונים אלא הודבקה בצ'אט
+    reported_unit_ids = set(reported_unit_ids) | {soldiers_by_id[sid]["unit_id"] for sid in chosen}
+
     for unit in units:
         if unit["unit_id"] not in reported_unit_ids:
             alerts.append(_alert("unit_not_reported", unit_id=unit["unit_id"], unit=unit["name"]))
-
-    unknown = frozenset(item.get("name") for item in unknown_names)
-    chosen = _merge_mentions(mentions, soldiers_by_id, alerts, unknown)
 
     rows = []
     for s in soldiers:
