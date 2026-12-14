@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="סוכן דוח 1: סוכן AI שבונה דוח נוכחות יומי מהודעות המפקדים, לשלישה ביחידת מילואים.">
+  <title>סוכן דוח 1</title>
+
+  <!-- העמוד מבוסס על תבנית Nerfies (רישיון CC BY-SA 4.0). הקרדיט בתחתית העמוד. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma-rtl.min.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Cpath d='M60 6 L104 22 V58 C104 86 84 104 60 114 C36 104 16 86 16 58 V22 Z' fill='%236b1d2a' stroke='%23c9a227' stroke-width='4'/%3E%3Ccircle cx='60' cy='70' r='22' fill='%23f4efe3'/%3E%3Ctext x='60' y='81' text-anchor='middle' font-family='Arial' font-size='32' font-weight='700' fill='%236b1d2a'%3E1%3C/text%3E%3C/svg%3E">
+
+  <style>
+    /* צבעי האפליקציה (.streamlit/config.toml) */
+    :root {
+      --primary: #8b1e2d;
+      --primary-dark: #6b1d2a;
+      --gold: #c9a227;
+      --soft: #f8eded;
+      --text: #2b1a1c;
+      --muted: #6b5a5c;
+    }
+    body { font-family: 'Heebo', Arial, sans-serif; color: var(--text); }
+    .title, .subtitle { font-family: 'Heebo', Arial, sans-serif; color: var(--text); }
+    .content p, .content li { font-size: 1.08rem; line-height: 1.75; }
+
+    /* כותרת העמוד, כמו בתבנית */
+    .hero.publication-header { background: linear-gradient(180deg, var(--soft) 0%, #fff 100%); }
+    .publication-title { font-weight: 800; }
+    .publication-authors { font-size: 1.15rem; margin-top: .4rem; }
+    .author-block { display: inline-block; margin: 0 .5rem; }
+    .emblem { width: 96px; height: 96px; margin-bottom: .5rem; }
+
+    .link-block { display: inline-block; margin: 5px 4px; }
+    .button.is-brand { background: var(--primary); color: #fff; border: none; border-radius: 999px; }
+    .button.is-brand:hover { background: var(--primary-dark); color: #fff; }
+    .button.is-brand.is-placeholder { background: #b9a9ab; }
+
+    .load-note {
+      display: inline-block; margin-top: 1rem; padding: .5rem 1rem;
+      background: #fff; border: 1px solid #e6d3d5; border-radius: 8px;
+      color: var(--muted); font-size: .98rem;
+    }
+
+    .section-title { font-weight: 800; color: var(--primary-dark); }
+    .section-title::after {
+      content: ""; display: block; width: 56px; height: 4px; margin: .6rem auto 0;
+      background: var(--gold); border-radius: 2px;
+    }
+
+    /* סרטון (16:9), כמו בתבנית */
+    .publication-video {
+      position: relative; width: 100%; height: 0; padding-bottom: 56.25%;
+      overflow: hidden; border-radius: 10px;
+    }
+    .publication-video iframe, .publication-video .video-placeholder {
+      position: absolute; top: 0; right: 0; width: 100%; height: 100%;
+    }
+
+    /* מקום שמור לתוכן שעוד חסר */
+    .todo, .video-placeholder, .shot-placeholder {
+      background: repeating-linear-gradient(135deg, #fff8e1 0 14px, #fff3cd 14px 28px);
+      border: 2px dashed #d4a72c; color: #6b4f00; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      padding: 1rem; font-weight: 500;
+    }
+
+    .step-card { height: 100%; border-top: 4px solid var(--primary); }
+    .step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 2rem; height: 2rem; border-radius: 50%;
+      background: var(--primary); color: #fff; font-weight: 700; margin-left: .5rem;
+    }
+
+    .diagram, .chart { width: 100%; height: auto; display: block; margin: 0 auto; }
+    .diagram { max-width: 780px; }
+    .chart { max-width: 560px; }
+    .chart .bar:hover, .chart .bar:focus { opacity: .85; }
+
+    .shot img { border: 1px solid #e6d3d5; border-radius: 10px; width: 100%; }
+    .shot-placeholder { aspect-ratio: 16 / 10; }
+    .shot figcaption { margin-top: .5rem; color: var(--muted); text-align: center; }
+
+    .results-table td, .results-table th { text-align: center !important; vertical-align: middle; }
+    .chosen-row { background: var(--soft); font-weight: 700; }
+    .chip {
+      display: inline-block; padding: 0 .6rem; border-radius: 999px; font-size: .85rem;
+      background: var(--primary); color: #fff; margin-right: .4rem; font-weight: 500;
+    }
+
+    .insight {
+      border-right: 6px solid var(--gold); background: var(--soft);
+      padding: 1.25rem 1.5rem; border-radius: 8px; font-size: 1.15rem;
+    }
+
+    code { direction: ltr; unicode-bidi: embed; color: var(--primary-dark); background: var(--soft); }
+    .ltr { direction: ltr; unicode-bidi: embed; }
+
+    .footer { background: var(--soft); }
+    .footer a { color: var(--primary); }
+  </style>
+</head>
+<body>
+
+<!-- ===================== כותרת ===================== -->
+<section class="hero publication-header">
+  <div class="hero-body">
+    <div class="container is-max-desktop has-text-centered">
+      <svg class="emblem" viewBox="0 0 120 120" role="img" aria-label="סמל סוכן דוח 1">
+        <path d="M60 6 L104 22 V58 C104 86 84 104 60 114 C36 104 16 86 16 58 V22 Z" fill="#6b1d2a" stroke="#c9a227" stroke-width="4"/>
+        <path d="M38 40 C38 24 82 24 82 40 Z" fill="#f4efe3"/>
+        <path d="M38 40 L60 62 L82 40" fill="none" stroke="#f4efe3" stroke-width="2"/>
+        <path d="M49 40 L60 62 L71 40" fill="none" stroke="#f4efe3" stroke-width="2"/>
+        <path d="M58 62 C40 56 26 60 18 72 C30 68 40 70 50 76 C42 74 34 76 28 82 C38 80 48 80 56 82 Z" fill="#c9a227"/>
+        <path d="M62 62 C80 56 94 60 102 72 C90 68 80 70 70 76 C78 74 86 76 92 82 C82 80 72 80 64 82 Z" fill="#c9a227"/>
+        <circle cx="60" cy="84" r="15" fill="#f4efe3" stroke="#c9a227" stroke-width="3"/>
+        <text x="60" y="92" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#6b1d2a">1</text>
+      </svg>
+
+      <h1 class="title is-1 publication-title">סוכן דוח 1</h1>
+      <p class="subtitle is-4" style="margin-top:.25rem">
+        סוכן AI שבונה את דוח הנוכחות היומי מהודעות הוואטסאפ של המפקדים
+      </p>
+
+      <div class="publication-authors">
+        <span class="author-block">חן מגנזי</span>·
+        <span class="author-block">לאורה גולדשטיין</span>·
+        <span class="author-block">ענבר קדוש</span>
+      </div>
+
+      <div style="margin-top:1.25rem">
+        <span class="link-block">
+          <a class="button is-brand is-medium" href="https://doch1-agent.streamlit.app" target="_blank" rel="noopener">
+            ▶&nbsp; לאפליקציה החיה
+          </a>
+        </span>
+        <span class="link-block">
+          <a class="button is-brand is-medium" href="#video">🎬&nbsp; סרטון הדגמה</a>
+        </span>
+        <span class="link-block">
+          <a class="button is-brand is-medium" href="https://github.com/chenmagezi/doch1-agent" target="_blank" rel="noopener">
+            &lt;/&gt;&nbsp; הקוד ב-GitHub
+          </a>
+        </span>
+        <span class="link-block">
+          <!-- להשלים: כשהדוח מוכן, להחליף את href="#" בקישור ל-PDF (למשל report.pdf בתיקייה docs) ולמחוק את is-placeholder -->
+          <a class="button is-brand is-medium is-placeholder" href="#" title="הקישור לדוח יתווסף בהמשך">
+            📄&nbsp; דוח הפרויקט (PDF)
+          </a>
+        </span>
+      </div>
+
+      <div class="load-note">
+        ⏳ האפליקציה רצה בשכבה החינמית של Streamlit ו"נרדמת" כשלא משתמשים בה.
+        הטעינה הראשונה יכולה לקחת עשרות שניות.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== סרטון ===================== -->
+<section class="section" id="video">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">סרטון הדגמה</h2>
+    <p class="has-text-centered" style="margin-bottom:1rem; color:var(--muted)">
+      הסוכן מכין דוח 1 מלא: מהודעות המפקדים ועד "אשר ושמור".
+    </p>
+    <div class="publication-video">
+      <!--
+        להשלים: כשהסרטון מוכן, למחוק את ה-div של המקום השמור ולהכניס במקומו:
+        <iframe src="https://www.youtube.com/embed/VIDEO_ID" title="סרטון הדגמה"
+                frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+        (VIDEO_ID = החלק שאחרי v= בקישור של יוטיוב)
+      -->
+      <div class="video-placeholder">כאן יוטמע סרטון ההדגמה (3–5 דקות)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== הבעיה ===================== -->
+<section class="section" id="problem" style="background:var(--soft)">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">הבעיה</h2>
+    <div class="content">
+      <p>
+        <strong>השלישה</strong> ביחידת מילואים מגישה כל בוקר, עד 11:00, את <strong>דוח 1</strong>:
+        סטטוס נוכחות לכל חייל. החומר הגולמי הוא הודעות וואטסאפ חופשיות מהמפקדים, וכל מפקד כותב בסגנון שלו:
+        שורה לכל חייל, קבוצות עם כותרות, "כולם פה חוץ מ...", כינויים במקום שמות, והודעות תיקון.
+      </p>
+      <p>
+        השלישה מצליבה כל שם מול רשימת הכוח ומול הסטטוס של אתמול, רודפת אחרי מי שלא דיווח,
+        וצריכה לזכור בעצמה תהליכים כמו פתיחה וסגירה של שמ"פ, גימלים וימי התארגנות.
+        זו עבודה ידנית, חוזרת, ועם הרבה מקום לטעויות.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== הפתרון ===================== -->
+<section class="section" id="solution">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">הפתרון</h2>
+    <div class="content has-text-centered" style="margin-bottom:1.5rem">
+      <p>
+        השלישה כותבת לסוכן "תכיני לי את דוח 1 להיום", ומקבלת טבלה מוכנה עם רשימת התראות.
+        <br><strong>העיקרון: המודל רק מזהה. את ההחלטות מקבל קוד קבוע.</strong>
+      </p>
+    </div>
+    <div class="columns">
+      <div class="column">
+        <div class="box step-card">
+          <p class="title is-5"><span class="step-num">1</span>המודל מחלץ</p>
+          <p>המודל מזהה כל חייל בהודעה ומסווג מה דווח עליו לאחד מ-11 <strong>אירועים</strong> קבועים:
+            פה, יוצא הביתה, בבית, חזר, גימלים, חו"ל ועוד.</p>
+        </div>
+      </div>
+      <div class="column">
+        <div class="box step-card">
+          <p class="title is-5"><span class="step-num">2</span>הקוד מחליט</p>
+          <p>קוד קבוע הופך את האירוע ואת הסטטוס של אתמול לסטטוס של היום, מסמן מי לא דווח,
+            בודק את כללי המעבר ומקפיץ התראות.</p>
+        </div>
+      </div>
+      <div class="column">
+        <div class="box step-card">
+          <p class="title is-5"><span class="step-num">3</span>השלישה מאשרת</p>
+          <p>השלישה רואה את הטבלה ואת ההתראות, מתקנת אם צריך, ולוחצת "אשר ושמור".
+            <strong>רק אז</strong> הדוח נשמר.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== איך זה בנוי ===================== -->
+<section class="section" id="architecture" style="background:var(--soft)">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">איך זה בנוי</h2>
+
+    <svg class="diagram" viewBox="0 0 780 360" role="img" aria-labelledby="diagTitle diagDesc" font-family="Heebo, Arial, sans-serif">
+      <title id="diagTitle">מבנה הסוכן</title>
+      <desc id="diagDesc">השלישה עובדת מול אפליקציית Streamlit. האפליקציה מפעילה את לולאת הסוכן, שמדברת עם Gemini ומפעילה כלים לקריאה בלבד מבסיס הנתונים. השמירה רצה רק מהאפליקציה, אחרי אישור.</desc>
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 Z" fill="#6b5a5c"/>
+        </marker>
+      </defs>
+
+      <!-- שורה עליונה: השלישה → אפליקציה → לולאת הסוכן ↔ Gemini -->
+      <g font-size="17" text-anchor="middle">
+        <rect x="640" y="30" width="125" height="64" rx="10" fill="#fff" stroke="#8b1e2d" stroke-width="2"/>
+        <text x="702" y="68" font-weight="700">השלישה</text>
+
+        <rect x="440" y="30" width="160" height="64" rx="10" fill="#fff" stroke="#8b1e2d" stroke-width="2"/>
+        <text x="520" y="58" font-weight="700">אפליקציה</text>
+        <text x="520" y="80" font-size="13" fill="#6b5a5c">Streamlit</text>
+
+        <rect x="225" y="30" width="175" height="64" rx="10" fill="#8b1e2d"/>
+        <text x="312" y="58" font-weight="700" fill="#fff">לולאת הסוכן</text>
+        <text x="312" y="80" font-size="13" fill="#f8eded">עד 8 צעדים</text>
+
+        <rect x="15" y="30" width="160" height="64" rx="10" fill="#fff" stroke="#c9a227" stroke-width="2"/>
+        <text x="95" y="58" font-weight="700">Gemini</text>
+        <text x="95" y="80" font-size="13" fill="#6b5a5c">מחלץ אירועים</text>
+      </g>
+      <g stroke="#6b5a5c" stroke-width="2" fill="none">
+        <line x1="638" y1="62" x2="604" y2="62" marker-end="url(#arr)"/>
+        <line x1="438" y1="62" x2="404" y2="62" marker-end="url(#arr)" marker-start="url(#arr)"/>
+        <line x1="223" y1="62" x2="179" y2="62" marker-end="url(#arr)" marker-start="url(#arr)"/>
+      </g>
+
+      <!-- שורה אמצעית: כלים לקריאה בלבד, ושמירה אחרי אישור -->
+      <g font-size="15" text-anchor="middle">
+        <rect x="160" y="160" width="305" height="80" rx="10" fill="#fff" stroke="#8b1e2d" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="312" y="186" font-weight="700" font-size="16">כלים (קריאה בלבד)</text>
+        <text x="312" y="210" direction="ltr" font-family="monospace" font-size="13">get_unit · lookup_soldier</text>
+        <text x="312" y="228" direction="ltr" font-family="monospace" font-size="13">build_report</text>
+
+        <rect x="510" y="160" width="190" height="80" rx="10" fill="#fff" stroke="#8b1e2d" stroke-width="2"/>
+        <text x="605" y="192" font-weight="700" font-size="16">שמירת הדוח</text>
+        <text x="605" y="216" direction="ltr" font-family="monospace" font-size="13">save_daily_report</text>
+      </g>
+      <g stroke="#6b5a5c" stroke-width="2" fill="none">
+        <line x1="312" y1="96" x2="312" y2="156" marker-end="url(#arr)" marker-start="url(#arr)"/>
+        <line x1="560" y1="96" x2="590" y2="156" marker-end="url(#arr)"/>
+      </g>
+      <text x="655" y="132" font-size="14" font-weight="700" fill="#8b1e2d" text-anchor="middle">"אשר ושמור"</text>
+
+      <!-- בסיס נתונים -->
+      <g text-anchor="middle">
+        <rect x="245" y="290" width="370" height="58" rx="10" fill="#fff" stroke="#6b5a5c" stroke-width="2"/>
+        <text x="430" y="315" font-size="16" font-weight="700">בסיס נתונים</text>
+        <text x="430" y="336" font-size="13" fill="#6b5a5c">SQLite במחשב · Supabase בענן</text>
+      </g>
+      <g stroke="#6b5a5c" stroke-width="2" fill="none">
+        <line x1="312" y1="242" x2="312" y2="286" marker-end="url(#arr)"/>
+        <line x1="605" y1="242" x2="560" y2="286" marker-end="url(#arr)"/>
+      </g>
+      <text x="300" y="270" font-size="13" fill="#6b5a5c" text-anchor="start">חיבור לקריאה בלבד</text>
+    </svg>
+
+    <div class="content" style="margin-top:1.5rem">
+      <ul>
+        <li><strong>מרחב פעולה מצומצם:</strong> לסוכן אין גישה חופשית לבסיס הנתונים, רק 3 כלים לקריאה.
+          המודל לא קובע סטטוסים, לא סופר ולא מחשב התראות. את כל אלה עושה <code>build_report</code>, קוד בלי מודל.</li>
+        <li><strong>הרשאה מינימלית:</strong> בענן, הכלים מתחברים כמשתמש שיש לו הרשאת קריאה בלבד.
+          ניסיון לכתוב דרכו נחסם בבסיס הנתונים עצמו, ולא רק בהנחיות למודל.</li>
+        <li><strong>אישור לפני שמירה:</strong> כשהמודל מבקש לשמור, הלולאה עוצרת. השמירה רצה רק מהמסך, אחרי לחיצה על "אשר ושמור".</li>
+        <li><strong>נתונים סינתטיים בלבד:</strong> 4 מסגרות, 48 חיילים ו-14 ימים, עם מקרי קצה שהוכנסו בכוונה
+          (שני חיילים באותו שם, הודעת תיקון, תאריך ישן בכותרת ועוד). אין בפרויקט שום מידע אמיתי.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== צילומי מסך ===================== -->
+<section class="section" id="screens">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">איך זה נראה</h2>
+    <!-- להשלים: לשמור את הצילומים בתיקייה docs/images בשמות answer.png, table.png, alerts.png.
+         כל עוד קובץ חסר, מוצג במקומו מקום שמור. -->
+    <div class="columns is-multiline">
+      <div class="column is-12">
+        <figure class="shot">
+          <img src="images/answer.png" alt="תשובת הסוכן לבקשה 'דוח 1 מלא'" data-placeholder="צילום מסך: התשובה של הסוכן">
+          <figcaption>הסוכן מסכם את הדוח לפי מסגרת</figcaption>
+        </figure>
+      </div>
+      <div class="column is-6">
+        <figure class="shot">
+          <img src="images/table.png" alt="טבלת הסטטוסים לכל חייל" data-placeholder="צילום מסך: טבלת הסטטוסים">
+          <figcaption>טבלת הסטטוסים: ⚠️ מה שצריך לבדוק, ✅ מה שתוקן</figcaption>
+        </figure>
+      </div>
+      <div class="column is-6">
+        <figure class="shot">
+          <img src="images/alerts.png" alt="רשימת ההתראות" data-placeholder="צילום מסך: ההתראות">
+          <figcaption>ההתראות: מה השלישה צריכה לברר עם המפקדים</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== תוצאות ההערכה ===================== -->
+<section class="section" id="results" style="background:var(--soft)">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">תוצאות ההערכה</h2>
+    <div class="content has-text-centered">
+      <p>
+        34 מקרי בדיקה: 12 רגילים, 12 מקרי קצה ו-10 שאין להם תשובה או שדורשים הבהרה.
+        כל מקרה רץ בשיחה חדשה, והבדיקה אם התשובה נכונה נעשית בקוד.
+      </p>
+    </div>
+
+    <!-- נתונים: eval/results/summary_20261214_1235.md (ההרצה הסופית, 14.12.2026) -->
+    <svg class="chart" viewBox="0 0 560 330" role="img" aria-labelledby="chartTitle chartDesc" font-family="Heebo, Arial, sans-serif">
+      <title id="chartTitle">אחוז הצלחה לכל מודל, עם רווח וילסון 95%</title>
+      <desc id="chartDesc">gemini-3.1-flash-lite: 25 מתוך 34, 74%, רווח 57% עד 85%. gemini-3.5-flash-lite: 16 מתוך 29, 55%, רווח 38% עד 72%. הרווחים חופפים.</desc>
+
+      <!-- קווי רשת: 0% ב-y=260, 100% ב-y=40 (2.2 פיקסלים לאחוז) -->
+      <g stroke="#e6d3d5" stroke-width="1">
+        <line x1="40" y1="260" x2="480" y2="260" stroke="#b9a9ab"/>
+        <line x1="40" y1="205" x2="480" y2="205"/>
+        <line x1="40" y1="150" x2="480" y2="150"/>
+        <line x1="40" y1="95"  x2="480" y2="95"/>
+        <line x1="40" y1="40"  x2="480" y2="40"/>
+      </g>
+      <g font-size="13" fill="#6b5a5c" text-anchor="start">
+        <text x="490" y="264">0%</text>
+        <text x="490" y="209">25%</text>
+        <text x="490" y="154">50%</text>
+        <text x="490" y="99">75%</text>
+        <text x="490" y="44">100%</text>
+      </g>
+
+      <!-- gemini-3.1-flash-lite (נבחר): 74% → y=97.2, רווח 57%–85% → y=134.6 עד 73 -->
+      <g class="bar" tabindex="0">
+        <title>gemini-3.1-flash-lite: ‏25/34 (74%), רווח וילסון 57%–85%</title>
+        <path d="M285 260 V101.2 a4 4 0 0 1 4 -4 H377 a4 4 0 0 1 4 4 V260 Z" fill="#8b1e2d"/>
+        <g stroke="#2b1a1c" stroke-width="2">
+          <line x1="333" y1="134.6" x2="333" y2="73"/>
+          <line x1="321" y1="73" x2="345" y2="73"/>
+          <line x1="321" y1="134.6" x2="345" y2="134.6"/>
+        </g>
+        <text x="333" y="62" text-anchor="middle" font-size="18" font-weight="800" fill="#2b1a1c">74%</text>
+      </g>
+
+      <!-- gemini-3.5-flash-lite: 55% → y=139, רווח 38%–72% → y=176.4 עד 101.6 -->
+      <g class="bar" tabindex="0">
+        <title>gemini-3.5-flash-lite: ‏16/29 (55%), רווח וילסון 38%–72%</title>
+        <path d="M115 260 V143 a4 4 0 0 1 4 -4 H207 a4 4 0 0 1 4 4 V260 Z" fill="#b9a9ab"/>
+        <g stroke="#2b1a1c" stroke-width="2">
+          <line x1="163" y1="176.4" x2="163" y2="101.6"/>
+          <line x1="151" y1="101.6" x2="175" y2="101.6"/>
+          <line x1="151" y1="176.4" x2="175" y2="176.4"/>
+        </g>
+        <text x="163" y="90" text-anchor="middle" font-size="18" font-weight="800" fill="#2b1a1c">55%</text>
+      </g>
+
+      <!-- תוויות -->
+      <g text-anchor="middle" fill="#2b1a1c">
+        <text x="333" y="284" font-size="14" font-weight="700" direction="ltr">gemini-3.1-flash-lite</text>
+        <text x="333" y="304" font-size="13">25/34 · המודל שנבחר ✓</text>
+        <text x="163" y="284" font-size="14" font-weight="700" direction="ltr">gemini-3.5-flash-lite</text>
+        <text x="163" y="304" font-size="13">16/29</text>
+      </g>
+      <text x="260" y="324" text-anchor="middle" font-size="12" fill="#6b5a5c">הקו השחור על כל עמודה: רווח וילסון 95%</text>
+    </svg>
+
+    <div class="table-container" style="margin-top:1.5rem">
+      <table class="table is-fullwidth results-table" style="background:transparent">
+        <thead>
+          <tr>
+            <th>מודל</th><th>נכונים</th><th>רווח וילסון 95%</th>
+            <th>רגילים</th><th>מקרי קצה</th><th>בלי תשובה</th><th>לא זמין</th><th>בקשות למקרה</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="chosen-row">
+            <td><span class="ltr">gemini-3.1-flash-lite</span><span class="chip">נבחר</span></td>
+            <td>25/34 (74%)</td><td><span class="ltr">57%–85%</span></td><td>9/12</td><td>8/12</td><td>8/10</td><td>0</td><td>3.06</td>
+          </tr>
+          <tr>
+            <td><span class="ltr">gemini-3.5-flash-lite</span></td>
+            <td>16/29 (55%)</td><td><span class="ltr">38%–72%</span></td><td>6/9</td><td>3/10</td><td>7/10</td><td>5</td><td>3.1</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="content">
+      <p>
+        <strong>הרווחים חופפים</strong>, ולכן אי אפשר לקבוע מהסט הזה שמודל אחד מדויק יותר.
+        בחרנו ב-<span class="ltr">gemini-3.1-flash-lite</span> בגלל הזמינות ובגלל סוג הטעויות:
+        לא היו לו שגיאות זמינות בכלל, ול-<span class="ltr">gemini-3.5-flash-lite</span> היו 5
+        (לכן הוא נבדק על 29 מקרים ולא על 34). שגיאות זמינות לא נספרות ככישלון של המודל.
+      </p>
+      <p style="color:var(--muted)">
+        הנתונים: ההרצה הסופית מ-14.12.2026, בתיקייה
+        <a href="https://github.com/chenmagezi/doch1-agent/tree/main/eval" target="_blank" rel="noopener"><code>eval/</code></a> בריפו.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== תובנה מהעבודה עם AI ===================== -->
+<section class="section" id="insight">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered section-title">תובנה מהעבודה עם AI</h2>
+    <!-- להשלים: למחוק את ה-div עם class="todo" ולהשאיר רק את ה-div של insight, עם התובנה שהצוות בחר -->
+    <div class="insight">
+      <div class="todo">להשלים: תובנה אחת מהעבודה עם AI (מתוך חלק 5 בדוח)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== תחתית ===================== -->
+<footer class="footer">
+  <div class="container is-max-desktop">
+    <div class="content has-text-centered">
+      <p>
+        <strong>סוכן דוח 1</strong> · חן מגנזי, לאורה גולדשטיין, ענבר קדוש ·
+        <a href="https://doch1-agent.streamlit.app" target="_blank" rel="noopener">אפליקציה</a> ·
+        <a href="https://github.com/chenmagezi/doch1-agent" target="_blank" rel="noopener">קוד</a>
+      </p>
+      <p>כל הנתונים בפרויקט סינתטיים. אין בו שמות, מספרים אישיים או פרטי יחידות אמיתיים.</p>
+      <p style="font-size:.9rem; color:var(--muted)">
+        העמוד מבוסס על תבנית <a href="https://github.com/nerfies/nerfies.github.io" target="_blank" rel="noopener">Nerfies</a>
+        (<a href="https://nerfies.github.io" target="_blank" rel="noopener">nerfies.github.io</a>),
+        בהתאמה לעברית ולכתיבה מימין לשמאל.
+        התבנית והעמוד הזה מופצים ברישיון
+        <a rel="license" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank">Creative Commons ייחוס-שיתוף זהה 4.0 (CC BY-SA 4.0)</a>.
+      </p>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // צילום מסך שעוד לא הועלה: מציגים במקומו מקום שמור
+  document.querySelectorAll('.shot img').forEach(function (img) {
+    function showPlaceholder() {
+      var box = document.createElement('div');
+      box.className = 'shot-placeholder';
+      box.textContent = img.dataset.placeholder;
+      img.replaceWith(box);
+    }
+    if (img.complete && img.naturalWidth === 0) { showPlaceholder(); }
+    else { img.addEventListener('error', showPlaceholder); }
+  });
+</script>
+
+</body>
+</html>
