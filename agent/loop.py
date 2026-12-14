@@ -60,20 +60,20 @@ def _run_tool(call: ToolCall) -> tuple[dict | str, dict]:
         return args, {"error": f"שגיאה בכלי {call.name} ({type(e).__name__}). לדווח למשתמשת"}
 
 
-def default_system_prompt() -> str:
-    """ההנחיות עם המסגרות מבסיס הנתונים. אם הוא לא זמין, ההנחיות בלי הרשימה (והכלים יחזירו שגיאה ברורה)."""
-    return build_system_prompt(db_tools.list_units().get("units"))
+def default_system_prompt(today: str | None = None) -> str:
+    """ההנחיות עם המסגרות מבסיס הנתונים ועם התאריך של היום. אם בסיס הנתונים לא זמין, בלי הרשימה."""
+    return build_system_prompt(db_tools.list_units().get("units"), today)
 
 
 def run_agent(user_message: str, llm_call: Callable[[list[dict], list[dict]], LLMReply],
               history: list[dict] | None = None, max_steps: int = MAX_STEPS,
-              system_prompt: str | None = None) -> dict:
+              system_prompt: str | None = None, today: str | None = None) -> dict:
     """
     מריץ סבב אחד של שיחה.
     llm_call: (messages, tools) -> LLMReply. באפליקציה: agent.llm.make_caller(model). בטסטים: כפיל.
     מחזיר: answer, error, unavailable, pending_save, steps (לממשק), requests (לתקציב), messages (להמשך השיחה).
     """
-    system_prompt = system_prompt or default_system_prompt()
+    system_prompt = system_prompt or default_system_prompt(today)
     convo = [*(history or []), {"role": "user", "content": user_message}]
     steps: list[dict] = []
     requests = 0

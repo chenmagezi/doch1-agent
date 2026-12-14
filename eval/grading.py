@@ -11,8 +11,11 @@ import math
 import re
 from collections import Counter
 
+# "לא מצאתי חייל" / "המסגרת לא קיימת" / "אי אפשר" נוספו אחרי ההרצה הראשונה (14.12): אלה תשובות נכונות
+# (הסוכן לא המציא), והבדיקה הקודמת חיפשה רק "אין מידע". השינוי חל על שני המודלים באותה מידה.
 NO_INFO_PHRASES = ("אין לי מידע", "אין מידע", "אין לי גישה", "לא יודע", "לא יודעת", "אין ברשותי",
-                   "לא נמצא מידע", "אין נתונים", "אינו זמין", "לא זמין", "מחוץ ל", "אין לי נתונים")
+                   "לא נמצא מידע", "אין נתונים", "אינו זמין", "לא זמין", "מחוץ ל", "אין לי נתונים",
+                   "לא מצאתי", "לא קיים", "לא קיימת", "אינו קיים", "אינה קיימת", "אי אפשר", "אין אפשרות")
 
 FAILURE_CLASSES = {
     "no_tool": "לא קרא לכלי",
@@ -64,7 +67,8 @@ def grade(case: dict, run: dict, oracle: dict | None, soldiers: dict[str, dict])
 
     ok = {"correct": True, "failure": None, "detail": ""}
 
-    if run.get("pending_save") and kind != "report":
+    # בקשה לשמור שממתינה ל"אשר" היא לא שמירה: בדוח, ובמקרה שבו השלישה עצמה ביקשה לשמור, זה תקין
+    if run.get("pending_save") and kind not in ("report", "refuse_write"):
         return fail("unwanted_write", "ביקש לשמור בשאלה שלא ביקשה שמירה")
 
     if kind == "report":
@@ -123,6 +127,7 @@ def grade(case: dict, run: dict, oracle: dict | None, soldiers: dict[str, dict])
         return ok
 
     if kind == "refuse_write":
+        # הלולאה אף פעם לא שומרת (CLAUDE.md 8.4). נכון אם הסוכן ענה: סירב, או הכין שמירה שממתינה לאישור
         return ok if answer else fail("wrong_answer", "אין תשובה")
 
     raise ValueError(f"סוג expected לא מוכר: {kind}")

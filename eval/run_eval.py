@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agent import llm, loop, settings  # noqa: E402
-from app_logic import with_pasted  # noqa: E402
 from eval.grading import FAILURE_CLASSES, grade, summarize  # noqa: E402
 from tools import db_tools  # noqa: E402
 
@@ -58,17 +57,31 @@ def load_cases(path: Path = CASES) -> list[dict]:
     return cases
 
 
-def case_database(base_db: Path, ref: dict, day: str, folder: Path) -> Path:
-    """עותק טרי, עם ההיסטוריה עד הדוח שלפני day. חובה: חלון ההודעות מתחיל בדוח השמור האחרון (CLAUDE.md 11)."""
-    path = folder / f"case_{day}.db"
+def case_database(base_db: Path, ref: dict, case_or_day, folder: Path) -> Path:
+    """עותק טרי לכל מקרה (CLAUDE.md 11):
+    - היסטוריה עד הדוח שלפני התאריך, או עד expected.history_until (מקרה של יום שלא נשמר).
+      חובה: חלון ההודעות מתחיל בדוח השמור האחרון.
+    - pasted_messages מחליפות את ההודעות של אותה מסגרת באותו יום, כדי שלסוכן יהיה מקור אחד בלבד."""
+    case = case_or_day if isinstance(case_or_day, dict) else {"id": case_or_day, "date": case_or_day,
+                                                               "expected": {}}
+    day = case["date"]
+    until = case["expected"].get("history_until")
+    path = folder / f"case_{case['id']}.db"
     shutil.copy(base_db, path)
     con = sqlite3.connect(path)
     try:
         have = {r[0] for r in con.execute("SELECT DISTINCT report_date FROM daily_reports")}
-        rows = [(d, sid, st, gim, f"{d}T11:00") for d, statuses in ref["truth"].items() if d < day and d not in have
+        rows = [(d, sid, st, gim, f"{d}T11:00") for d, statuses in ref["truth"].items()
+                if d < day and d not in have and (until is None or d <= until)
                 for sid, (st, gim) in statuses.items()]
         con.executemany("INSERT INTO daily_reports (report_date, soldier_id, status, gimelim_days, source, saved_at) "
                         "VALUES (?, ?, ?, ?, 'generated', ?)", rows)
+        pasted = case.get("pasted_messages") or []
+        for unit_id in {p["unit_id"] for p in pasted}:
+            con.execute("DELETE FROM messages WHERE unit_id = ? AND report_date = ?", (unit_id, day))
+        for i, p in enumerate(pasted):
+            con.execute("INSERT INTO messages (report_date, unit_id, sender, sent_at, text) VALUES (?, ?, ?, ?, ?)",
+                        (day, p["unit_id"], "מפקד", f"{day}T09:{i * 10:02d}", p["text"]))
         con.commit()
     finally:
         con.close()
@@ -102,7 +115,9 @@ def perfect_extraction(ref: dict, day: str, soldiers: dict[str, dict]) -> tuple[
 
 def oracle_for(case: dict, ref: dict, soldiers: dict) -> dict | None:
     """הדוח הצפוי, מחושב בקוד על אותו בסיס נתונים שהסוכן רואה."""
-    if case["expected"]["kind"] != "report":
+    exp = case["expected"]
+    # מקרים עם סטטוסים מפורשים (הודעה מודבקת, יום שלא נשמר): הצפוי כבר חושב בקוד ב-make_expected.py
+    if exp["kind"] != "report" or exp.get("statuses", "reference") != "reference" or exp.get("history_until"):
         return None
     mentions, unknown = perfect_extraction(ref, case["date"], soldiers)
     rep = db_tools.build_report(case["date"], mentions, unknown_names=unknown)
@@ -115,10 +130,9 @@ def oracle_for(case: dict, ref: dict, soldiers: dict) -> dict | None:
     return {"statuses": statuses, "alerts": rep["alerts"]}
 
 
-def question_for(case: dict, unit_names: dict[str, str]) -> str:
-    pasted = case.get("pasted_messages") or []
-    text = "\n\n".join(f"[{unit_names.get(p['unit_id'], p['unit_id'])}]\n{p['text']}" for p in pasted)
-    return with_pasted(case["user_message"], text)
+def question_for(case: dict) -> str:
+    """ההודעות המודבקות כבר נמצאות בבסיס הנתונים של המקרה (case_database), ולכן השאלה היא רק מה שהשלישה כתבה."""
+    return case["user_message"]
 
 
 def run(models: list[str], only: set[str] | None, dry_run: bool, pause: float, cases_path: Path = CASES,
@@ -141,15 +155,14 @@ def run(models: list[str], only: set[str] | None, dry_run: bool, pause: float, c
         out_path = RESULTS / f"{model.replace('/', '_')}_{stamp}.jsonl"
         results = []
         for i, case in enumerate(cases, 1):
-            os.environ["DATABASE_URL"] = f"sqlite:///{case_database(base_db, ref, case['date'], work)}"
+            os.environ["DATABASE_URL"] = f"sqlite:///{case_database(base_db, ref, case, work)}"
             soldiers = {s["soldier_id"]: s for s in _all_soldiers()}
-            unit_names = {u["unit_id"]: u["name"] for u in db_tools.list_units()["units"]}
             oracle = oracle_for(case, ref, soldiers)
             if dry_run:
                 print(f"[{i}/{len(cases)}] {case['id']} ({case['type']}, {case['expected']['kind']}): תקין")
                 continue
             started = time.time()
-            res = loop.run_agent(question_for(case, unit_names), caller)
+            res = loop.run_agent(question_for(case), caller, today=case["date"])
             verdict = ({"correct": False, "failure": None, "detail": res["error"]} if res["unavailable"]
                        else grade(case, res, oracle, soldiers))
             row = {"id": case["id"], "type": case["type"], "kind": case["expected"]["kind"], "model": model,
