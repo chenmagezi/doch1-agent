@@ -23,6 +23,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_URL = "sqlite:///data/doch1.db"
@@ -103,7 +104,29 @@ def _sqlite(url: str, read_only: bool):
 # ---------------------------------------------------------------------------
 # Postgres (Supabase)
 # ---------------------------------------------------------------------------
-def _postgres(url: str, read_only: bool):
+def postgres_params(url: str, env_name: str) -> dict:
+    """פירוק הכתובת לפרמטרים נפרדים, עם בדיקה שהיא שלמה. השגיאה מציינת מה חסר, בלי להציג את הסיסמה."""
+    url = (url or "").strip().strip('"').strip("'")
+    parts = urlsplit(url)
+    host = (parts.hostname or "").strip(".")
+    problems = []
+    if parts.scheme not in ("postgresql", "postgres"):
+        problems.append("לא מתחילה ב-postgresql://")
+    if not host or ".." in host or any(len(label) > 63 for label in host.split(".")):
+        problems.append(f"שם השרת לא תקין ({host or 'ריק'})")
+    if not parts.username:
+        problems.append("חסר שם משתמש")
+    if not parts.password:
+        problems.append("חסרה סיסמה")
+    if problems:
+        raise DatabaseUnavailable(f"הכתובת ב-{env_name} לא תקינה: " + ", ".join(problems)
+                                  + ". להעתיק שוב מ-supabase_secrets.txt")
+    return {"host": host, "port": parts.port or 5432, "user": unquote(parts.username),
+            "password": unquote(parts.password), "dbname": parts.path.lstrip("/") or "postgres",
+            "sslmode": "require"}
+
+
+def _postgres(url: str, read_only: bool, env_name: str):
     try:
         import psycopg
         from psycopg.rows import dict_row
@@ -111,8 +134,9 @@ def _postgres(url: str, read_only: bool):
         raise DatabaseUnavailable("חסרה הספרייה psycopg. להתקין: pip install \"psycopg[binary]\"") from None
     try:
         # prepare_threshold=None: בלי prepared statements, כי ה-pooler של Supabase לא תמיד תומך בהם
-        raw = psycopg.connect(url, row_factory=dict_row, prepare_threshold=None, connect_timeout=10)
-    except psycopg.OperationalError as e:
+        raw = psycopg.connect(**postgres_params(url, env_name), row_factory=dict_row, prepare_threshold=None,
+                              connect_timeout=10)
+    except (psycopg.OperationalError, UnicodeError) as e:
         raise DatabaseUnavailable(f"אין חיבור לבסיס הנתונים בענן: {str(e).splitlines()[0]}") from None
     if read_only:
         raw.read_only = True     # חייב לפני כל פקודה: psycopg לא מאפשר לשנות את זה באמצע טרנזקציה
@@ -121,7 +145,7 @@ def _postgres(url: str, read_only: bool):
 
 
 def _connect(read_only: bool) -> Conn:
-    url = os.environ.get("DATABASE_URL", DEFAULT_URL)
+    url = os.environ.get("DATABASE_URL", DEFAULT_URL).strip().strip('"').strip("'")
     if url.startswith(SQLITE_PREFIX):
         return _sqlite(url, read_only)
     if url.startswith(POSTGRES_PREFIXES):
@@ -129,8 +153,8 @@ def _connect(read_only: bool) -> Conn:
             ro_url = os.environ.get("DATABASE_URL_RO")
             if not ro_url:
                 raise DatabaseUnavailable("חסר DATABASE_URL_RO (חיבור לקריאה בלבד) בהגדרות")
-            return _postgres(ro_url, read_only=True)
-        return _postgres(url, read_only=False)
+            return _postgres(ro_url, read_only=True, env_name="DATABASE_URL_RO")
+        return _postgres(url, read_only=False, env_name="DATABASE_URL")
     raise DatabaseUnavailable("כתובת בסיס הנתונים לא נתמכת (sqlite:/// או postgresql://)")
 
 
