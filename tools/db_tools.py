@@ -194,23 +194,6 @@ def lookup_soldier(name: str, unit_id: str | None = None) -> dict:
     return {"candidates": matches}
 
 
-@_guard
-def set_status(soldier_id: str, status: str, gimelim_days: int | None = None) -> dict:
-    """שינוי סטטוס לבקשת השלישה ("תשני את חן סלע לשמ"פ סגור"). לא כותב לבסיס הנתונים:
-    מחזיר את השינוי, והממשק מכניס אותו לטבלה שעל המסך. השמירה עדיין רק אחרי "אשר ושמור"."""
-    if status not in rules.STATUSES:
-        return {"error": f"סטטוס לא מוכר: {status!r}. האפשרויות: {', '.join(rules.STATUSES)}"}
-    if gimelim_days is not None and (not isinstance(gimelim_days, int) or gimelim_days < 0):
-        return {"error": "gimelim_days חייב להיות מספר שלם חיובי"}
-    with db.ro_connection() as con:
-        row = con.one("SELECT soldier_id, full_name FROM soldiers WHERE soldier_id = :s", {"s": soldier_id})
-    if row is None:
-        return {"error": f"חייל לא קיים: {soldier_id!r}. קודם לקרוא ל-lookup_soldier"}
-    return {"edit": {"soldier_id": row["soldier_id"], "full_name": row["full_name"], "status": status,
-                     "status_label": rules.label(status), "gimelim_days": gimelim_days},
-            "note": "השינוי נכנס לטבלה שעל המסך. הוא יישמר רק אחרי לחיצה על אשר ושמור"}
-
-
 # ---------------------------------------------------------------------------
 # 8.3 build_report: קורא מבסיס הנתונים ומעביר לפונקציה הטהורה
 # ---------------------------------------------------------------------------
@@ -258,6 +241,32 @@ def _validate_rows(rows, soldiers_by_id) -> str | None:
         if gim is not None and (not isinstance(gim, int) or gim <= 0):
             return f"מספר ימי גימלים לא תקין: {gim!r}"
     return None
+
+
+@_guard
+def add_soldier(full_name: str, unit_id: str, gender: str, nicknames: str = "", role: str | None = None) -> dict:
+    """מוסיף חייל שהגיע באמצע הסבב. רץ רק מהטופס בממשק, אחרי לחיצה של השלישה. זה לא כלי של המודל.
+    המספר האישי במערכת נקבע לבד (S049 אחרי S048). מהדוח הבא הסוכן מכיר אותו."""
+    full_name = " ".join((full_name or "").split())
+    if len(full_name.split()) < 2:
+        return {"error": "צריך שם פרטי ושם משפחה"}
+    if gender not in ("m", "f"):
+        return {"error": "מין לא תקין"}
+    nicknames = ",".join(n.strip() for n in (nicknames or "").split(",") if n.strip())
+    with db.rw_connection() as con:
+        if con.one("SELECT unit_id FROM units WHERE unit_id = :u", {"u": unit_id}) is None:
+            return {"error": f"מסגרת לא קיימת: {unit_id!r}"}
+        if con.one("SELECT soldier_id FROM soldiers WHERE full_name = :n AND unit_id = :u",
+                   {"n": full_name, "u": unit_id}) is not None:
+            return {"error": f"{full_name} כבר רשום/ה במסגרת הזו"}
+        ids = [r["soldier_id"] for r in con.all("SELECT soldier_id FROM soldiers")]
+        numbers = [int(i[1:]) for i in ids if i[:1] == "S" and i[1:].isdigit()]
+        soldier_id = f"S{max(numbers, default=0) + 1:03d}"
+        con.many("INSERT INTO soldiers (soldier_id, full_name, nicknames, gender, unit_id, role) "
+                 "VALUES (:sid, :name, :nick, :g, :u, :role)",
+                 [{"sid": soldier_id, "name": full_name, "nick": nicknames, "g": gender, "u": unit_id,
+                   "role": (role or "").strip() or None}])
+    return {"added": {"soldier_id": soldier_id, "full_name": full_name, "unit_id": unit_id}}
 
 
 @_guard

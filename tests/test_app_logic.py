@@ -286,12 +286,15 @@ def test_single_unit_has_no_total_row():
 
 
 # ---------------------------------------------------------------- שינוי סטטוס דרך הסוכן
-def test_status_edits_only_successful_set_status():
-    steps = [{"tool": "set_status", "arguments": {}, "result": {"edit": {"soldier_id": "S1", "status": "home",
-                                                                          "status_label": "בבית"}}},
-             {"tool": "set_status", "arguments": {}, "result": {"error": "x"}},
-             {"tool": "build_report", "arguments": {}, "result": REP}]
-    assert [e["soldier_id"] for e in al.status_edits(steps)] == ["S1"]
+def test_proposed_edits_only_changed_rows():
+    pending = {"report_date": "2026-11-05", "rows": [
+        {"soldier_id": "S1", "status": "present"},                       # כמו בדוח: לא שינוי
+        {"soldier_id": "S3", "status": "home"},                          # היה חסר דיווח: שינוי
+        {"soldier_id": "S99", "status": "home"},                         # לא בדוח
+        {"soldier_id": "S2", "status": "vacation"}]}                     # סטטוס לא מוכר
+    edits = al.proposed_edits(pending, REP)
+    assert edits == [{"soldier_id": "S3", "status": "home", "status_label": "בבית", "gimelim_days": None}]
+    assert al.proposed_edits(None, REP) == [] and al.proposed_edits(pending, None) == []
 
 
 def test_apply_status_edits_changes_only_that_soldier():

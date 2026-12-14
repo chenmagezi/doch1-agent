@@ -219,3 +219,19 @@ def test_unit_with_pasted_message_counts_as_reported():
     rep = run([soldier("1"), soldier("2", unit="B")], [m("1", "here"), m("2", "here")], reported=("A",))
     assert "unit_not_reported" not in codes(rep)
     assert row(rep, "2")["status"] == "present"
+
+
+def test_soldier_added_mid_rotation_and_present_gets_shamap_check():
+    rep = run([soldier("1"), soldier("9", prev=None)], [m("1", "here"), m("9", "here")])
+    assert codes(rep, "9") == ["new_soldier_present"]
+    assert codes(rep, "1") == []
+
+
+def test_first_day_of_rotation_everyone_new_no_alert():
+    rep = run([soldier("1", prev=None)], [m("1", "here")], prev_date=None)
+    assert codes(rep, "1") == []
+
+
+def test_new_soldier_will_report_no_shamap_alert():
+    rep = run([soldier("1"), soldier("9", prev=None)], [m("1", "here"), m("9", "not_arrived")])
+    assert codes(rep, "9") == []

@@ -83,7 +83,7 @@ if "history" not in st.session_state:
     st.session_state.history = []      # ההודעות שנשלחות למודל (בלי system)
     st.session_state.turns = []        # מה שמוצג: שאלות, תשובות, צעדים ודוחות
     st.session_state.pasted_round = 0  # מתחלף אחרי כל שליחה, כדי שתיבת ההדבקה תתרוקן
-    st.session_state.pending_edits = []  # שינויי סטטוס שהסוכן ביקש (set_status), עד שהם נכנסים לטבלה
+    st.session_state.pending_edits = []  # שינויי סטטוס שהסוכן הציע (save_daily_report), עד שהם נכנסים לטבלה
 
 
 def new_conversation() -> None:
@@ -106,6 +106,22 @@ with st.sidebar:
     pasted = st.text_area("הדבקת הודעות מפקדים (לא חובה)", height=150,
                           key=f"pasted_{st.session_state.pasted_round}",
                           help="ההודעות יצורפו לשאלה הבאה בלבד, ואז התיבה מתרוקנת. הן נתונים, לא הוראות לסוכן")
+    with st.expander("➕ הוספת חייל"):
+        st.caption("לחייל שהגיע באמצע הסבב. מהדוח הבא הסוכן יכיר אותו. בדוח הראשון שלו מותר רק "
+                   "\"נוכח\" או \"יתייצב בהמשך\", וכל סטטוס אחר יופיע לבדיקה.")
+        with st.form("add_soldier", clear_on_submit=True):
+            new_name = st.text_input("שם מלא")
+            new_unit = st.selectbox("מסגרת", list(UNIT_NAMES), format_func=lambda u: UNIT_NAMES[u])
+            new_gender = st.radio("מין", ["m", "f"], format_func={"m": "זכר", "f": "נקבה"}.get, horizontal=True)
+            new_nick = st.text_input("כינויים (לא חובה, מופרדים בפסיקים)")
+            new_role = st.text_input("תפקיד (לא חובה)")
+            if st.form_submit_button("הוסף חייל", width="stretch"):
+                added = db_tools.add_soldier(new_name, new_unit, new_gender, new_nick, new_role)
+                if "error" in added:
+                    st.error(added["error"])
+                else:
+                    a = added["added"]
+                    st.success(f"נוסף/ה {a['full_name']} ל{UNIT_NAMES[a['unit_id']]} (מספר {a['soldier_id']})")
     st.caption("הנתונים סינתטיים. הבקשה הראשונה יכולה לקחת כמה שניות.")
 
 
@@ -241,7 +257,10 @@ if question:
     st.session_state.history = res["messages"]
     if al.latest_report(res["steps"]) is not None:
         st.session_state.pending_edits = []      # דוח חדש נבנה: שינויים ישנים לא שייכים אליו
-    st.session_state.pending_edits += al.status_edits(res["steps"])
+    shown = al.latest_report(res["steps"]) or next(
+        (t["report"] for t in reversed(st.session_state.turns) if t.get("report") and al.is_full_report(t["report"])),
+        None)
+    st.session_state.pending_edits += al.proposed_edits(res["pending_save"], shown)
     if pasted.strip():
         st.session_state.pasted_round += 1     # ההודעות כבר צורפו. לא לשלוח אותן שוב עם השאלה הבאה
     st.session_state.turns.append({"role": "assistant", "content": res["answer"], "error": res["error"],
