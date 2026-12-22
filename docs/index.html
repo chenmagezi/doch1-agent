@@ -82,6 +82,7 @@
 
     .shot img { border: 1px solid #e6d3d5; border-radius: 10px; width: 100%; }
     .shot-placeholder { aspect-ratio: 16 / 10; }
+    .shot a { display: block; cursor: zoom-in; }
     .shot figcaption { margin-top: .5rem; color: var(--muted); text-align: center; }
 
     .results-table td, .results-table th { text-align: center !important; vertical-align: middle; }
@@ -320,25 +321,24 @@
 <section class="section" id="screens">
   <div class="container is-max-desktop">
     <h2 class="title is-3 has-text-centered section-title">איך זה נראה</h2>
-    <!-- להשלים: לשמור את הצילומים בתיקייה docs/images בשמות answer.png, table.png, alerts.png.
-         כל עוד קובץ חסר, מוצג במקומו מקום שמור. -->
+    <!-- הצילומים בתיקייה docs/images. כל עוד קובץ חסר, מוצג במקומו מקום שמור. -->
     <div class="columns is-multiline">
       <div class="column is-12">
         <figure class="shot">
-          <img src="images/answer.png" alt="תשובת הסוכן לבקשה 'דוח 1 מלא'" data-placeholder="צילום מסך: התשובה של הסוכן">
-          <figcaption>הסוכן מסכם את הדוח לפי מסגרת</figcaption>
+          <a href="images/answer.png" target="_blank" title="לחיצה פותחת את התמונה בגודל מלא"><img src="images/answer.png" alt="השלישה מבקשת את דוח 1, והסוכן עונה עם רשימת מה שצריך לבדוק לפי מסגרת" data-placeholder="צילום מסך: התשובה של הסוכן"></a>
+          <figcaption>השלישה מבקשת את דוח 1, והסוכן עונה: כמה נוכחים, ומה צריך לבדוק בכל מסגרת</figcaption>
         </figure>
       </div>
-      <div class="column is-6">
+      <div class="column is-12">
         <figure class="shot">
-          <img src="images/table.png" alt="טבלת הסטטוסים לכל חייל" data-placeholder="צילום מסך: טבלת הסטטוסים">
-          <figcaption>טבלת הסטטוסים: ⚠️ מה שצריך לבדוק, ✅ מה שתוקן</figcaption>
+          <a href="images/summary.png" target="_blank" title="לחיצה פותחת את התמונה בגודל מלא"><img src="images/summary.png" alt="טבלת סיכום לפי מסגרת וגרף של הנוכחים" data-placeholder="צילום מסך: הסיכום לפי מסגרת"></a>
+          <figcaption>סיכום לפי מסגרת: כמה נוכחים מתוך הכוח, ובאיזה סטטוס כל השאר</figcaption>
         </figure>
       </div>
-      <div class="column is-6">
+      <div class="column is-12">
         <figure class="shot">
-          <img src="images/alerts.png" alt="רשימת ההתראות" data-placeholder="צילום מסך: ההתראות">
-          <figcaption>ההתראות: מה השלישה צריכה לברר עם המפקדים</figcaption>
+          <a href="images/table.png" target="_blank" title="לחיצה פותחת את התמונה בגודל מלא"><img src="images/table.png" alt="טבלת החיילים, עם סימון של מי שצריך לבדוק וכפתור אשר ושמור" data-placeholder="צילום מסך: טבלת החיילים"></a>
+          <figcaption>טבלת החיילים: ⚠️ ליד מי שצריך לבדוק. אפשר לתקן בטבלה, ורק אז "אשר ושמור"</figcaption>
         </figure>
       </div>
     </div>
