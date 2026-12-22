@@ -24,6 +24,14 @@ st.markdown("""
     direction: rtl; text-align: right;
   }
   [data-testid="stChatMessage"] {direction: rtl;}
+  /* רשימות: Streamlit מיישר אותן לשמאל, ובעברית הטקסט נדחק לקצה השני של השורה */
+  [data-testid="stMarkdownContainer"] ul, [data-testid="stMarkdownContainer"] ol,
+  [data-testid="stMarkdownContainer"] li {text-align: right;}
+  /* סרגל הצד מצומצם: ב-RTL הוא נמצא מימין, אבל Streamlit מזיז אותו שמאלה, לתוך התוכן. מסתירים אותו במקום */
+  [data-testid="stSidebar"][data-collapsed="true"] {
+    transform: none !important; width: 0 !important; min-width: 0 !important;
+    overflow: hidden; border-left: none;
+  }
   code, pre, [data-testid="stJson"] {direction: ltr; text-align: left;}
   [data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] {direction: ltr;}
   .doch1-title {display: flex; align-items: center; gap: 14px; margin-bottom: 0.2rem;
