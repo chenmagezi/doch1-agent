@@ -104,7 +104,8 @@ def compute_report(report_date: str, previous_report_date: str | None, units: li
 
     for unit in units:
         if unit["unit_id"] not in reported_unit_ids:
-            alerts.append(_alert("unit_not_reported", unit_id=unit["unit_id"], unit=unit["name"]))
+            count = sum(1 for s in soldiers if s["unit_id"] == unit["unit_id"])
+            alerts.append(_alert("unit_not_reported", unit_id=unit["unit_id"], unit=unit["name"], count=count))
 
     rows = []
     for s in soldiers:

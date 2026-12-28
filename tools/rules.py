@@ -123,7 +123,7 @@ def label(status: str | None) -> str:
 # טקסטים של התראות  [7]
 ALERT_TEXTS: dict[str, str] = {
     "invalid_transition": "סתירה אצל {name}: אתמול {prev}, היום {status}. לברר עם המפקד",
-    "unit_not_reported": "{unit} עוד לא דיווחה",
+    "unit_not_reported": "{unit} עוד לא דיווחה ({count} חיילים בלי דיווח)",
     "soldier_missing": "חסר דיווח על {name}. לברר עם המפקד",
     "conflicting_reports": '{name}: דווח "{first}" ואחר כך "{last}". נלקח האחרון',
     "report_gap": "הדוח הקודם הוא מ-{date}. לוודא שלא חסר דוח",

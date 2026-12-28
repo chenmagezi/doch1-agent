@@ -309,3 +309,12 @@ def test_apply_status_edits_changes_only_that_soldier():
 
 def test_help_has_example_questions():
     assert "שאלות לדוגמה" in al.HELP_TEXT and "אשר ושמור" in al.HELP_TEXT
+
+
+def test_report_headline_counts_present_and_checks():
+    line = al.report_headline(REP)
+    assert "1 נוכחים מתוך 3" in line and "דברים לבדוק" in line
+
+
+def test_report_headline_without_alerts():
+    assert "אין מה לבדוק" in al.report_headline({**REP, "alerts": []})

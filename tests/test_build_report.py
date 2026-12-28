@@ -64,6 +64,7 @@ def test_unit_not_reported_one_alert_and_all_missing():
     assert row(rep, "2")["status"] is None and row(rep, "3")["status"] is None
     unit_alerts = [a for a in rep["alerts"] if a["code"] == "unit_not_reported"]
     assert len(unit_alerts) == 1 and unit_alerts[0]["unit_id"] == "B"
+    assert "(2 חיילים בלי דיווח)" in unit_alerts[0]["message"]
     assert "soldier_missing" not in codes(rep)   # לא התראה לכל חייל, רק אחת למסגרת
 
 

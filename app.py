@@ -241,6 +241,12 @@ for index, turn in enumerate(st.session_state.turns):
             continue
         if turn.get("error"):
             (st.warning if turn.get("unavailable") else st.error)(turn["error"])
+        elif index == last_report_index:
+            # הדוח מוצג מתחת לתשובה, עם "מה צריך לבדוק". המודל לפעמים מעתיק את ההתראות גם לתשובה,
+            # ולכן כאן מוצג משפט קבוע מהקוד, והתשובה המלאה של המודל נשארת בתוך הרחבה
+            st.markdown(al.report_headline(turn["report"]))
+            with st.expander("התשובה המלאה של הסוכן"):
+                st.markdown(turn["content"] or "")
         else:
             st.markdown(turn["content"])
         if turn.get("steps"):
