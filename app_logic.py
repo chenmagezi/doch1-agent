@@ -74,6 +74,16 @@ def restrict(report: dict, unit_ids: list[str]) -> dict:
                         "present_total": sum(v["present"] for v in by_unit.values())}}
 
 
+def report_headline(report: dict) -> str:
+    """משפט אחד מעל הדוח: כמה נוכחים וכמה דברים לבדוק. מחושב בקוד, לא כותב אותו המודל."""
+    rep = restrict(report, focus_units(report))
+    count = len(rep["alerts"])
+    summary = rep["summary"]
+    total = sum(u["total"] for u in summary["by_unit"].values())
+    checks = "אין מה לבדוק" if count == 0 else f"{count} דברים לבדוק (מפורטים למטה)"
+    return f"דוח 1 לתאריך {rep['report_date']} מוכן: {summary['present_total']} נוכחים מתוך {total}, {checks}."
+
+
 def alerts_by_unit(report: dict, unit_names: dict[str, str]) -> list[tuple[str, list[str]]]:
     """ההתראות מקובצות: קודם הכלליות (למשל "חסר דוח"), ואז לפי סדר המסגרות."""
     unit_of = {r["soldier_id"]: r["unit_id"] for r in report["rows"]}
